@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="jarvis" content="__TOKEN__" />
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <title>Джарвис · Jarvis AI</title>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img src="/mark.svg" alt="" />JARVIS <span>AI</span>
+      </div>
+      <div class="tools">
+        <button
+          id="audio"
+          aria-label="Озвучивать ответы"
+          aria-pressed="false"
+          title="Озвучивать ответы"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M11 5 6 9H3v6h3l5 4zm4 4q3 3 0 6m3-9q6 6 0 12" />
+            <path id="slash" d="M3 3l18 18" />
+          </svg>
+        </button>
+        <button id="settings" aria-label="Настройки" title="Настройки">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 7h3m4 0h9M4 17h9m4 0h3" />
+            <circle cx="9" cy="7" r="2.5" />
+            <circle cx="15" cy="17" r="2.5" />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="core" aria-label="Состояние Джарвиса">
+        <div class="scope" aria-hidden="true">
+          <div class="dial"></div>
+          <div class="ticks"></div>
+          <div class="fallback"></div>
+          <canvas width="640" height="640"></canvas>
+        </div>
+        <div class="state">
+          <span id="status" role="status">На связи</span>
+          <div id="engine">Локальный режим</div>
+        </div>
+      </section>
+      <section class="chat" aria-label="Чат">
+        <div class="top">
+          <strong>Диалог</strong
+          ><button
+            id="clear"
+            title="Очистить диалог"
+            aria-label="Очистить диалог"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7" />
+            </svg>
+          </button>
+        </div>
+        <div class="scroll">
+          <div id="intro">
+            <div class="eyebrow">JARVIS &nbsp; / &nbsp; LINUX</div>
+            <h1>Чем помочь?</h1>
+            <p>Задайте вопрос или выберите команду.</p>
+            <div class="examples">
+              <button data-ask="Который час?">
+                <svg viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l4 2" /></svg
+                >Который час?
+              </button>
+              <button data-ask="Состояние системы">
+                <svg viewBox="0 0 24 24">
+                  <path d="M2 12h5l3-9 4 18 3-9h5" /></svg
+                >Состояние системы
+              </button>
+              <button data-ask="Мои напоминания">
+                <svg viewBox="0 0 24 24">
+                  <path
+                    d="M19 11a7 7 0 0 0-14 0q0 4-2 6h18q-2-2-2-6m-9 9q2 2 4 0"
+                  /></svg
+                >Мои напоминания
+              </button>
+              <button data-ask="Что ты умеешь?">
+                <svg viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m9 0h6" /></svg
+                >Все команды
+              </button>
+            </div>
+          </div>
+          <div id="log" role="log"></div>
+        </div>
+        <form id="form">
+          <button
+            id="mic"
+            type="button"
+            aria-label="Микрофон"
+            title="Начать или закончить запись"
+          >
+            <svg viewBox="0 0 24 24">
+              <rect x="9" y="2" width="6" height="13" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0m-7 7v4" />
+            </svg>
+          </button>
+          <input
+            id="input"
+            placeholder="Напишите Джарвису…"
+            maxlength="4000"
+            aria-label="Сообщение"
+            autocomplete="off"
+          />
+          <button id="send" aria-label="Отправить">
+            <svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7" /></svg>
+          </button>
+        </form>
+        <footer>
+          <span id="hint">Микрофон выключен</span
+          ><button id="help">Команды</button>
+        </footer>
+      </section>
+    </main>
+    <dialog>
+      <div class="top">
+        <strong>Настройки</strong
+        ><button id="close" aria-label="Закрыть">×</button>
+      </div>
+      <label for="models">Модель Ollama</label>
+      <select id="models"></select>
+      <p id="install"></p>
+      <button id="refresh">Обновить список моделей</button>
+      <label class="check"
+        ><input type="checkbox" id="light" />Экономить ресурсы (без
+        WebGL)</label
+      >
+      <label class="check"
+        ><input type="checkbox" id="wake" />Слушать обращение</label
+      >
+      <p id="voiceInfo">
+        Произнесите «Джарвис» или «Помощник» и команду одной фразой. Микрофон
+        активен, пока открыт диалог с включённым режимом.
+      </p>
+      <p id="ttsInfo"></p>
+      <p>
+        Обработка речи и диалог выполняются на компьютере. Команды погоды и
+        открытия браузера используют интернет.
+      </p>
+    </dialog>
+  </body>
+</html>

@@ -1,0 +1,142 @@
+"""Local desktop server for Jarvis AI."""
+
+import argparse
+import importlib.util
+import json
+import mimetypes
+import os
+import secrets
+import shutil
+import subprocess
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import assistant, brain, storage, voice
+
+STATIC = Path(__file__).with_name("static")
+ASSETS = {
+    "/" + p.name: p
+    for p in STATIC.iterdir()
+    if p.suffix in (".js", ".css", ".svg", ".webp")
+}
+INDEX = (STATIC / "index.html").read_text(encoding="utf-8")
+
+
+class Server(ThreadingHTTPServer):
+    def __init__(self, port=0):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.host = f"127.0.0.1:{self.server_port}"
+        self.token = secrets.token_urlsafe(32)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, data, status=200, kind="application/json"):
+        if not isinstance(data, bytes):
+            data = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.headers.get("Host") != self.server.host:
+            return self.send({}, 403)
+        if self.path == "/":
+            return self.send(
+                INDEX.replace("__TOKEN__", self.server.token).encode(),
+                kind="text/html; charset=utf-8",
+            )
+        if file := ASSETS.get(self.path):
+            return self.send(file.read_bytes(), kind=mimetypes.guess_type(file.name)[0])
+        self.send({}, 404)
+
+    def do_POST(self):
+        host = self.server.host
+        if (
+            self.headers.get("Host") != host
+            or self.headers.get("Origin") != "http://" + host
+            or self.headers.get("X-Jarvis") != self.server.token
+        ):
+            return self.send({}, 403)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= (1_000_000 if self.path == "/listen" else 65536):
+                return self.send({}, 413)
+            raw = self.rfile.read(size)
+            if self.path == "/listen":
+                return self.send({"text": voice.recognize(raw)})
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                return self.send({}, 400)
+            if self.path == "/status":
+                return self.send(
+                    {
+                        "models": brain.MODELS,
+                        "default": brain.DEFAULT,
+                        "available": brain.available(),
+                        "tts": bool(shutil.which("espeak-ng")),
+                        "stt": bool(
+                            importlib.util.find_spec("vosk")
+                            and (
+                                storage.data_dir() / voice.NAME / "am/final.mdl"
+                            ).exists()
+                        ),
+                    }
+                )
+            if self.path == "/events":
+                return self.send(storage.pop_due())
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                return self.send({}, 400)
+            if self.path == "/speak":
+                return self.send(voice.speak(text), kind="audio/wav")
+            if self.path == "/ask":
+                model = data.get("model", brain.DEFAULT)
+                history = data.get("history", [])
+                if model not in brain.MODELS or not isinstance(history, list):
+                    return self.send({}, 400)
+                return self.send(assistant.reply(text.strip(), history, model))
+            self.send({}, 404)
+        except (ValueError, TypeError):
+            self.send({}, 400)
+        except (OSError, ImportError, RuntimeError, subprocess.SubprocessError):
+            self.send({"error": "Проверьте установку компонентов Jarvis AI."}, 503)
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description="Джарвис для Linux")
+    parser.add_argument(
+        "--no-browser", action="store_true", help="не открывать браузер"
+    )
+    parser.add_argument("--port", type=int, default=0, help="порт на 127.0.0.1")
+    parser.add_argument("--ask", help="один запрос без интерфейса")
+    args = parser.parse_args()
+    if args.ask:
+        print(assistant.reply(args.ask, [], brain.DEFAULT)["text"])
+        return
+    with Server(args.port) as server:
+        url = "http://" + server.host
+        print(f"Джарвис запущен — {url}\nДля выхода нажмите Ctrl+C.", flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

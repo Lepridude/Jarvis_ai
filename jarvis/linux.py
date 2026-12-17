@@ -1,0 +1,99 @@
+"""Desktop adapters for X11 and Wayland. Only fixed argv vectors are accepted."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+APPS = {
+    "калькулятор": ["gnome-calculator", "kcalc", "mate-calc", "galculator", "xcalc"],
+    "редактор": ["gnome-text-editor", "kate", "gedit", "mousepad", "xed", "pluma"],
+    "файлы": ["xdg-open"],
+    "домашнюю папку": ["xdg-open"],
+    "браузер": ["xdg-open"],
+}
+MEDIA = {
+    "пауза": "pause",
+    "включи музыку": "play",
+    "следующий трек": "next",
+    "предыдущий трек": "previous",
+}
+SOUND = {
+    "громче": (
+        ["set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"],
+        ["set-sink-volume", "@DEFAULT_SINK@", "+5%"],
+    ),
+    "тише": (
+        ["set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"],
+        ["set-sink-volume", "@DEFAULT_SINK@", "-5%"],
+    ),
+    "выключи звук": (
+        ["set-mute", "@DEFAULT_AUDIO_SINK@", "1"],
+        ["set-sink-mute", "@DEFAULT_SINK@", "1"],
+    ),
+    "включи звук": (
+        ["set-mute", "@DEFAULT_AUDIO_SINK@", "0"],
+        ["set-sink-mute", "@DEFAULT_SINK@", "0"],
+    ),
+}
+
+
+def desktop(command):
+    try:
+        if command.startswith(("открой ", "запусти ")):
+            name = command.split(" ", 1)[1]
+            if name not in APPS:
+                return "Могу открыть калькулятор, редактор, файлы или браузер."
+            exe = next((app for app in APPS[name] if shutil.which(app)), None)
+            if not exe:
+                return f"Нет подходящей программы. Установите {APPS[name][0]}."
+            args = [exe]
+            if exe == "xdg-open":
+                args.append(
+                    "https://duckduckgo.com/" if name == "браузер" else str(Path.home())
+                )
+            subprocess.Popen(
+                args,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return f"Открываю {name}."
+        if command in MEDIA:
+            args = ["playerctl", MEDIA[command]]
+        elif command in SOUND:
+            wp, pa = SOUND[command]
+            args = ["wpctl", *wp] if shutil.which("wpctl") else ["pactl", *pa]
+        else:
+            return None
+        subprocess.run(args, check=True, timeout=4, capture_output=True)
+        return "Готово."
+    except FileNotFoundError:
+        return (
+            "Установите playerctl."
+            if command in MEDIA
+            else "Для управления звуком нужен wpctl или pactl."
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "Команда недоступна. Проверьте приложения и звук в текущем сеансе Linux."
+
+
+def sequence(request):
+    """Validate the entire list before launching any of the desktop commands."""
+    import re
+
+    steps = re.split(r"\s*(?:,? затем |,? потом |,? и |,|;)\s*", request)
+    allowed = (
+        set(SOUND)
+        | set(MEDIA)
+        | {f"{verb} {app}" for verb in ("открой", "запусти") for app in APPS}
+    )
+    if not (1 <= len(steps) <= 5) or any(step not in allowed for step in steps):
+        return "Выберите до пяти команд для приложений, музыки или звука. Например, «Пилот, открой редактор и выключи звук»."
+    answers = []
+    for step in steps:
+        result = desktop(step)
+        answers.append(f"{step} — {result}")
+        if result != "Готово." and not result.startswith("Открываю"):
+            break
+    return "\n".join(answers)
