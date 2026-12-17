@@ -58,7 +58,7 @@ def installed(name):
 def preferences():
     try:
         data = json.loads(
-            (storage.data_dir() / "speech.json").read_text(encoding="utf-8")
+            (storage.account_dir() / "speech.json").read_text(encoding="utf-8")
         )
         if data["voice"] in (*VOICES, "system") and data["speed"] in SPEED:
             return data["voice"], data["speed"]
@@ -145,7 +145,7 @@ def configure(name, speed):
             raise ValueError(
                 "Не удалось скачать голос с Hugging Face. Проверьте сеть и повторите."
             ) from exc
-    root = storage.data_dir()
+    root = storage.account_dir()
     root.mkdir(exist_ok=True, parents=True, mode=0o700)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         path = os.path.join(tmp, "speech.json")

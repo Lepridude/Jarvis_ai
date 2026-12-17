@@ -10,7 +10,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .safety import looks_secret, redact
 
 ROUTER = "openrouter/free"
-UA = "JarvisAI/0.7 (https://github.com/Lepridude/Jarvis_ai)"
+UA = "JarvisAI/0.9 (https://github.com/Lepridude/Jarvis_ai)"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -21,6 +21,7 @@ class NoRedirect(HTTPRedirectHandler):
 def trusted(host, path, *, timeout, headers=None, data=None):
     if host not in {
         "openrouter.ai",
+        "raw.githubusercontent.com",
         "www.google.com",
         "www.youtube.com",
         "ru.wikipedia.org",

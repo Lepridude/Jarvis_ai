@@ -817,3 +817,43 @@ input[type="checkbox"] {
   text-align: left;
   overflow-wrap: anywhere;
 }
+#accountDialog input {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 11px;
+  border-radius: 10px;
+  background: #0e202e;
+  color: inherit;
+  border: 1px solid var(--line);
+}
+#accountClose {
+  font-size: 25px;
+}
+#accountError {
+  color: #ffad93;
+}
+#logoutAccount,
+#betterModel {
+  color: var(--cyan);
+  margin: 10px 0;
+}
+#accountMenu {
+  margin-top: 14px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#updateSection {
+  margin: 18px 0 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+#updateSection .examples {
+  margin: 12px 0;
+}
+
+#runChecks {
+  margin: 15px 0 0 8px;
+  color: var(--cyan);
+  padding: 10px;
+}

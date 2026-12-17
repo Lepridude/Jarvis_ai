@@ -4,6 +4,7 @@ import difflib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -14,13 +15,13 @@ from .safety import looks_secret
 
 BRIDGE = Path(__file__).with_name("gnome_bridge.py")
 NAMES = {
-    "org.gnome.TextEditor kate kwrite gedit mousepad xed": "редактор|текстовый редактор|блокнот",
-    "org.gnome.Calculator kcalc kalk": "калькулятор|кальк",
+    "org.gnome.TextEditor gnome-text-editor kate kwrite gedit mousepad xed": "редактор|текстовый редактор|блокнот",
+    "org.gnome.Calculator gnome-calculator kcalc kalk": "калькулятор|кальк",
     "org.gnome.Nautilus dolphin thunar nemo": "файлы|файловый менеджер|проводник|домашнюю папку",
     "org.telegram.desktop telegramdesktop telegram": "телега|телегу|телеграм|телеграмм|телеграм десктоп|тг|telegram",
     "discord": "дискорд|дис корд",
     "vesktop": "весктоп",
-    "steam": "стим",
+    "steam": "стим|стем|стима|стим клиент",
     "spotify": "спотифай|споти фай",
     "code com.visualstudio.code code-oss": "vs code|вс код|ви эс код|висуал студио код|вижуал студио код|визуал студио код|visual studio code",
     "codium": "вс кодиум",
@@ -46,6 +47,12 @@ LIST = {
     "приложения",
     "мои приложения",
     "покажи приложения",
+    "покажи установленные приложения",
+    "покажи установленные программы",
+    "список программ",
+    "что установлено",
+    "какие программы ты видишь",
+    "какие программы ты можешь открыть",
     "список приложений",
     "какие программы установлены",
     "какие приложения установлены",
@@ -97,7 +104,107 @@ def call(op, **data):
 def catalog():
     if not sys.platform.startswith("linux"):
         return []
-    return sorted(call("menu"), key=lambda item: item["name"].casefold())
+    try:
+        apps = call("menu")
+        available = True
+    except ValueError:
+        apps = []
+        available = False
+    # Flatpak export directories can be missing from the session environment.
+    if binary := shutil.which("flatpak"):
+        try:
+            listing = subprocess.run(
+                [binary, "list", "--app", "--columns=application,name"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=True,
+            )
+            for line in listing.stdout.splitlines():
+                key, _, name = line.partition("\t")
+                if (
+                    not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]+", key)
+                    or not name
+                    or any(a["id"] == key + ".desktop" for a in apps)
+                ):
+                    continue
+                apps.append(
+                    {
+                        "id": key + ".desktop",
+                        "name": name,
+                        "base": name,
+                        "flatpak": True,
+                        "flatID": key,
+                    }
+                )
+        except (OSError, UnicodeError, subprocess.SubprocessError):
+            pass
+    for binary, name, alias in (
+        ("steam", "Steam", "стим"),
+        ("discord", "Discord", "дискорд"),
+        ("telegram-desktop", "Telegram Desktop", "телеграм"),
+        ("code", "Visual Studio Code", "ви эс код"),
+        ("spotify", "Spotify", "спотифай"),
+        ("obs", "OBS Studio", "обс"),
+        ("firefox", "Firefox", "Firefox"),
+        ("google-chrome-stable", "Google Chrome", "Google Chrome"),
+        ("gnome-text-editor", "Text Editor", "редактор"),
+        ("kate", "Kate", "Kate"),
+        ("gnome-calculator", "Calculator", "калькулятор"),
+        ("ptyxis", "Ptyxis", "терминал"),
+        ("konsole", "Konsole", "Konsole"),
+    ):
+        if (path := shutil.which(binary)) and not match(alias, apps):
+            apps.append(
+                {
+                    "id": binary + ".desktop",
+                    "name": name,
+                    "base": name,
+                    "flatpak": False,
+                    "bin": path,
+                }
+            )
+    if not available and not apps:
+        raise ValueError(
+            "Не удалось прочитать меню Fedora. Запустите jarvis-ai --diagnose."
+        )
+    return sorted(apps, key=lambda item: item["name"].casefold())
+
+
+def start(app):
+    if "bin" not in app and "flatID" not in app:
+        return call("launch", id=app["id"])
+    args = [app["bin"]] if "bin" in app else ["flatpak", "run", app["flatID"]]
+    try:
+        proc = subprocess.Popen(
+            args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return proc.wait(timeout=0.5) == 0
+    except subprocess.TimeoutExpired:
+        import threading
+
+        threading.Thread(target=proc.wait, daemon=True).start()
+        return True
+    except OSError:
+        return False
+
+
+def aliases(app):
+    return [
+        alias
+        for group, words in NAMES.items()
+        if any(normal(token) in ids(app) for token in group.split())
+        for alias in words.split("|")
+    ]
+
+
+def ids(app):
+    stem = app["id"].removesuffix(".desktop")
+    return {normal(stem), normal(stem.split(".")[-1])}
 
 
 def normal(name):
@@ -108,10 +215,6 @@ def match(query, apps):
     key = normal(query)
     if not key:
         return []
-
-    def ids(app):
-        stem = app["id"].removesuffix(".desktop")
-        return {normal(stem), normal(stem.split(".")[-1])}
 
     if selected := [a for a in apps if query.casefold() == a["id"].casefold()]:
         return selected
@@ -149,7 +252,7 @@ def open_app(query):
         )
     if choices:
         app = choices[0]
-        if call("launch", id=app["id"]):
+        if start(app):
             return True, "Передал запрос на запуск — " + app["name"] + "."
         return False, "Приложение не запустилось. Обновите список в «Пилоте»."
     name = query.lower()
@@ -192,6 +295,17 @@ def handle(said, review, model, key):
     def answer(text):
         return {"source": "Приложения", "private": True, "text": text}
 
+    from . import running, updates
+
+    if phrase.casefold() in (
+        "обнови приложения",
+        "обнови программы",
+        "открой центр обновлений",
+        "проверь обновления программ",
+    ):
+        return answer(updates.system_updates())
+    if result := running.handle(phrase, review):
+        return answer(result)
     if phrase.lower() in LIST:
         apps = catalog()
         return answer(

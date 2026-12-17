@@ -15,12 +15,103 @@ VISION = "qwen3-vl:2b"
 MODELS = ("qwen3:1.7b", "qwen3:0.6b", "qwen3:4b", "qwen3:8b", VISION)
 DEFAULT = os.getenv("JARVIS_MODEL", MODELS[0])
 SYSTEM = (
-    "Ты Джарвис, персональный помощник для компьютера. Отвечай по-русски, кратко и точно. "
-    "Для запуска программ и работы с интернетом в приложении есть отдельные команды. "
-    "Предложи подходящую команду, например «Покажи приложения», «Запусти Telegram», «Пилот, вставь текст», «Открой YouTube», «Найди в интернете …», "
-    "«Найди на Ютубе …», «Вики …» или «Проверь интернет». Ты не видишь открытые страницы. "
-    "Не говори, что выполнил действие. Команды обрабатываются отдельно. /no_think"
+    "Ты Джарвис. Отвечай на последний вопрос по-русски, кратко и точно. "
+    "Не выдумывай факты и не повторяй предыдущий ответ. Если вопрос непонятен, уточни его. "
+    "Ты консультируешь. Состояние компьютера тебе неизвестно. Никогда не сообщай об исполнении команд."
 )
+
+
+def ram_gib():
+    try:
+        import psutil
+
+        size = psutil.virtual_memory().total
+    except (ImportError, OSError):
+        return 4
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/sys/fs/cgroup/memory.max") as f:
+                size = min(size, int(f.read()))
+        except (OSError, ValueError):
+            pass
+    return round(size / 2**30, 1)
+
+
+def recommend(ram):
+    return (
+        "qwen3:8b"
+        if ram >= 14
+        else "qwen3:4b"
+        if ram >= 7
+        else "qwen3:1.7b"
+        if ram >= 3.5
+        else "qwen3:0.6b"
+    )
+
+
+def auto_model(available, ram, sizes=None):
+    """Rank installed chat models, leaving memory for the desktop and context."""
+    if os.getenv("JARVIS_MODEL") and DEFAULT in available:
+        return DEFAULT
+    choices = [m for m in available if m != VISION] or available
+    if not choices:
+        return recommend(ram)
+
+    def rank(name):
+        match = re.search(r"(\d+(?:\.\d+)?)b\b", name, re.IGNORECASE)
+        count = float(match[1]) if match else 0
+        size = (sizes or {}).get(name, 0) / 2**30 or count * 0.65
+        fits = size <= max(1, ram * 0.52)
+        return (
+            fits,
+            (count or size / 0.65) if fits else -size,
+            name.startswith("qwen3:"),
+        )
+
+    return max(choices, key=rank)
+
+
+CLAIM = re.compile(
+    r"^(?:(?:готово|успешно)[,.! ]+)?(?:(?:я )?(?:закрыл|открыл|выполнил|запустил|проверил|отправил|удалил)\b|(?:закрытие|запуск|открытие|команда|действие|запрос|задача|операция|проверка) (?:успешно )?(?:выполн|заверш)|(?:[^.!?]{0,42} )?(?:успешно )?(?:закрыт[аоы]?|запущен[аоы]?|открыт[аоы]?|выполнено|готово)[.! ]*$)",
+    re.IGNORECASE,
+)
+CONTROL = re.compile(r"/(?:no_)?think\b|<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+
+
+def clean_history(history):
+    result = []
+    seen = set()
+    for item in reversed(history[-6:]):
+        if not isinstance(item, dict) or not isinstance(item.get("content"), str):
+            continue
+        if item.get("role") == "assistant":
+            text = item["content"].strip()
+            if not text or CLAIM.match(text) or CONTROL.search(text) or text in seen:
+                continue
+            seen.add(text)
+            result.append(item)
+        elif (
+            item.get("role") == "user" and result and result[-1]["role"] == "assistant"
+        ):
+            result.append(item)
+    return result[::-1]
+
+
+def dialogue(text, history, model, key, system):
+    context = clean_history(history)
+    previous = {i["content"].strip() for i in context if i["role"] == "assistant"}
+    for attempt in range(2):
+        reply = chat(
+            text, context if not attempt else [], model, key, strict=True, system=system
+        )
+        answer = CONTROL.sub("", reply).strip()
+        if answer and not CLAIM.match(answer) and answer not in previous:
+            return answer
+        if model == online.ROUTER:
+            break
+    raise ValueError(
+        "Модель повторяет ответ или не смогла ответить по существу. Для проверки окон скажите «Какие программы открыты?». Для диалога попробуйте модель из рекомендаций в настройках."
+    )
 
 
 def local_name(name):
@@ -124,6 +215,7 @@ def probe():
             "address": "",
             "detail": "Проверьте OLLAMA_HOST. Нужен локальный HTTP-адрес, например 127.0.0.1:11434.",
         }
+    sizes = {}
     address = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     result = {"available": [], "connected": False, "address": address}
     try:
@@ -147,6 +239,8 @@ def probe():
             ):
                 continue
             found.add(name)
+            if isinstance(row.get("size"), int):
+                sizes[name] = row["size"]
         result["connected"] = True
         result["available"] = [m for m in MODELS if m in found] + sorted(
             found - set(MODELS)
@@ -172,7 +266,14 @@ def probe():
         detail = (
             f"На {address} получен неверный ответ /api/tags. Проверьте порт Ollama."
         )
-    return {**result, "detail": detail}
+    ram = ram_gib()
+    return {
+        **result,
+        "detail": detail,
+        "ram": ram,
+        "recommended": recommend(ram),
+        "auto": auto_model(result["available"], ram, sizes),
+    }
 
 
 def available():

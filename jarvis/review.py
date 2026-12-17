@@ -249,6 +249,26 @@ class Review(QObject):
         self.requested.connect(self.handle)
         self.lock = threading.Lock()
 
+    def confirm(self, text, accept):
+        return self._decision({"text": text, "accept": accept})
+
+    def choose_close(self, titles):
+        return self._decision({"titles": titles})
+
+    def _decision(self, details):
+        if not self.lock.acquire(blocking=False):
+            raise ValueError("Завершите предыдущую проверку.")
+        try:
+            event = threading.Event()
+            job = {"decision": details, "done": event}
+            self.requested.emit(job)
+            event.wait()
+            if "error" in job:
+                raise ValueError(job["error"])
+            return job["result"]
+        finally:
+            self.lock.release()
+
     def submit(self, task, steps):
         if not self.lock.acquire(blocking=False):
             raise ValueError("Завершите предыдущую проверку.")
@@ -291,6 +311,54 @@ class Review(QObject):
     @Slot(object)
     def handle(self, job):
         try:
+            if details := job.get("decision"):
+                if "titles" in details:
+                    dialog = QDialog(self.view)
+                    layout = QVBoxLayout(dialog)
+                    layout.addWidget(
+                        QLabel("Какое окно закрыть? Сначала сохраните работу.")
+                    )
+                    picker = QComboBox()
+                    picker.addItems(details["titles"])
+                    picker.setCurrentIndex(-1 if len(details["titles"]) > 1 else 0)
+                    layout.addWidget(picker)
+                    buttons = QDialogButtonBox()
+                    buttons.addButton(
+                        "Отмена", QDialogButtonBox.ButtonRole.RejectRole
+                    ).setDefault(True)
+                    ok = buttons.addButton(
+                        "Закрыть окно", QDialogButtonBox.ButtonRole.AcceptRole
+                    )
+                    ok.setAutoDefault(False)
+                    ok.setEnabled(picker.currentIndex() >= 0)
+                    picker.currentIndexChanged.connect(
+                        lambda index: ok.setEnabled(index >= 0)
+                    )
+                    buttons.accepted.connect(dialog.accept)
+                    buttons.rejected.connect(dialog.reject)
+                    layout.addWidget(buttons)
+                    QTimer.singleShot(90000, dialog, dialog.reject)
+                    job["result"] = (
+                        picker.currentIndex()
+                        if dialog.exec() and picker.currentIndex() >= 0
+                        else None
+                    )
+                else:
+                    dialog = QMessageBox(self.view)
+                    dialog.setTextFormat(Qt.TextFormat.PlainText)
+                    dialog.setText(details["text"])
+                    ok = dialog.addButton(
+                        details["accept"], QMessageBox.ButtonRole.AcceptRole
+                    )
+                    ok.setAutoDefault(False)
+                    dialog.setDefaultButton(
+                        dialog.addButton("Отмена", QMessageBox.ButtonRole.RejectRole)
+                    )
+                    QTimer.singleShot(90000, dialog, dialog.reject)
+                    dialog.exec()
+                    job["result"] = dialog.clickedButton() == ok
+                dialog.deleteLater()
+                return
             steps = job["steps"]
             if linux.wayland():
                 if job.get("targets"):

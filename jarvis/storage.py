@@ -3,6 +3,7 @@
 import sqlite3
 import time
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 
 from .platforms import data_root
@@ -12,9 +13,17 @@ def data_dir():
     return data_root() / "jarvis-ai"
 
 
+account = ContextVar("account", default="main")
+
+
+def account_dir():
+    key = account.get()
+    return data_dir() if key == "main" else data_dir() / "accounts" / key
+
+
 @contextmanager
 def db():
-    folder = data_dir()
+    folder = account_dir()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     with closing(sqlite3.connect(folder / "jarvis.sqlite", timeout=5)) as con, con:
         con.execute(

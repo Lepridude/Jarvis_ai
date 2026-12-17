@@ -1,6 +1,7 @@
 """Jarvis AI: Russian adaptation of the OpenUltron instant-command dispatcher."""
 
 import re
+import sys
 from datetime import datetime
 
 from . import appmenu, brain, journal, online, pilot, storage, web
@@ -12,13 +13,15 @@ from .safety import looks_secret
 from .weather import Weather
 
 HELP = """Попробуйте сказать или написать
-• Который час? / Какая сегодня дата? / Состояние системы
+• Который час? / Какая сегодня дата? / Состояние системы / Диагностика Джарвиса
 • Посчитай (42 + 8) * 2
 • Открой калькулятор / редактор / файлы / браузер / Телеграм (Linux)
 • Открой Хром и вбей ютюб / Открой YouTube в Firefox
 • Найди в интернете новости Fedora / Найди на ютубе уроки Python
 • Проверь интернет / Узнай в интернете про Луну (Википедия)
 • Покажи приложения / Запусти Дискорд / Открой настройки (Linux)
+• Какие программы открыты? / Закрой калькулятор / Закрой Стим (с подтверждением)
+• Обнови приложения (центр обновлений Fedora)
 • Открой редактор и вставь Доброе утро / Найди в окне отчёт (Linux)
 • Пилот, найди договор / Пилот, вставь Доброе утро
 • Посмотри окно, что здесь открыто? / Вики Линукс
@@ -209,6 +212,42 @@ def instant(said, weather=None):
 def route(text, history, model, weather, key, review, profile=None):
     said = WAKE.sub("", text).strip()
     command = web.clean(said)
+    if command.casefold() in (
+        "диагностика",
+        "диагностика джарвиса",
+        "проверь джарвиса",
+        "какая у тебя модель",
+        "какая нейросеть",
+        "какая у тебя нейросеть",
+    ):
+        status = brain.probe()
+        lines = [status["detail"], f"В чате выбрано — {model}."]
+        if status.get("ram"):
+            lines.append(
+                f"ОЗУ {status['ram']} ГБ. Рекомендация для Ollama — {status['recommended']}."
+            )
+        if sys.platform.startswith("linux"):
+            try:
+                apps = appmenu.catalog()
+                lines.append(
+                    f"Вижу программ — {len(apps)}, из них Flatpak — {sum(a['flatpak'] for a in apps)}."
+                )
+                lines.append(f"Приложений AT-SPI — {appmenu.call('check')}.")
+            except ValueError:
+                lines.append(
+                    "Проверьте доступ к меню и AT-SPI через jarvis-ai --diagnose."
+                )
+        return {"source": "Диагностика", "private": True, "text": "\n".join(lines)}
+    if command.casefold() in (
+        "что значит проверь интернет",
+        "что значит проверка интернета",
+        "что означает проверка интернета",
+        "что означает проверили интернет",
+    ):
+        return {
+            "source": "Команда",
+            "text": "Команда «Проверь интернет» проверяет подключение к Google, YouTube и Википедии по отдельности. Ответ одного сайта не гарантирует доступ к остальным.",
+        }
     if command.lower() in (
         "проверь интернет",
         "проверь подключение к интернету",
@@ -283,12 +322,11 @@ def route(text, history, model, weather, key, review, profile=None):
         )
         return {"text": result, "source": "Команда", "private": private}
     return {
-        "text": brain.chat(
+        "text": brain.dialogue(
             said,
             history,
             model,
             key,
-            strict=True,
             system=journal.prompt(profile) if model != online.ROUTER else brain.SYSTEM,
         ),
         "source": model,

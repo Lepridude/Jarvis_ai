@@ -34,6 +34,7 @@ def applications(request):
                 "name": app.get_name(),
                 "base": app.get_string("Name") or "",
                 "flatpak": bool(app.get_string("X-Flatpak")),
+                "binary": os.path.basename(app.get_executable() or ""),
             }
             for app in menu()
         ]
@@ -238,12 +239,61 @@ def perform(node, action, text):
     return "Приложение не поддерживает это действие."
 
 
+def frames(skip):
+    desktop = A.get_desktop(0)
+    for i in range(min(100, desktop.get_child_count())):
+        try:
+            app = desktop.get_child_at_index(i)
+            pid = app.get_process_id()
+            name = app.get_name()
+            if not name or pid <= 0 or pid == skip or "jarvis" in name.casefold():
+                continue
+            for j in range(min(app.get_child_count(), 48)):
+                frame = app.get_child_at_index(j)
+                if (
+                    not frame
+                    or frame.get_role() != A.Role.FRAME
+                    or not frame.get_state_set().contains(A.StateType.VISIBLE)
+                ):
+                    continue
+                title = frame.get_name() or name
+                action = None
+                if "Action" in frame.get_interfaces():
+                    action = next(
+                        (
+                            k
+                            for k in range(frame.get_n_actions())
+                            if frame.get_action_name(k) == "window.close"
+                        ),
+                        None,
+                    )
+                yield (
+                    frame,
+                    action,
+                    {
+                        "key": [pid, app.app.bus_name, frame.path, title],
+                        "app": name,
+                        "title": title,
+                        "canClose": action is not None,
+                    },
+                )
+        except GLib.Error:
+            continue
+
+
 def access(request):
     global A
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi as A
 
     A.set_timeout(350, 800)
+    if request["op"] == "frames":
+        return [info for _, _, info in frames(request["skip"])]
+    if request["op"] == "close":
+        for frame, action, info in frames(request["skip"]):
+            if info["key"] == request["key"] and action is not None:
+                return frame.do_action(action)
+        return False
     if request["op"] == "check":
         return A.get_desktop(0).get_child_count()
     if request["op"] == "targets":

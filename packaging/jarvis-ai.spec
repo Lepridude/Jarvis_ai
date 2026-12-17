@@ -1,12 +1,12 @@
 Name: jarvis-ai
-Version: 0.8.0
+Version: 0.9.0
 Release: 1
 Summary: Russian desktop voice assistant with local and online chat
 License: Apache-2.0
 URL: https://github.com/Lepridude/Jarvis_ai
 Source0: %{name}-%{version}.tar.gz
 ExclusiveArch: x86_64
-Requires: python3-gobject-base gobject-introspection at-spi2-core glib2
+Requires: python3-gobject-base gobject-introspection at-spi2-core glib2 polkit
 Requires: python3.13 python3.13-tkinter python-pip-wheel ca-certificates
 Requires: espeak-ng xdg-utils playerctl fontconfig libatomic libdrm libxcb
 Requires: libX11-xcb libxkbcommon-x11 libXi libXfixes libxkbfile libXtst
@@ -40,6 +40,9 @@ sed -i '1c#!/usr/bin/python3.13' "%{buildroot}/usr/lib/jarvis-ai/launcher.py"
 /usr/share/doc/jarvis-ai
 
 %changelog
+* Fri Dec 18 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.9.0-1
+- Voice interruption, desktop actions, auto model selection, local accounts and updates
+
 * Thu Dec 17 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.8.0-1
 - Fedora desktop menu and reviewed Wayland actions with AT-SPI
 

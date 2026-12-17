@@ -17,6 +17,7 @@ DEFAULTS = {
     "history": True,
     "audio": False,
     "light": False,
+    "interrupt": True,
     "model": "",
 }
 TONES = {

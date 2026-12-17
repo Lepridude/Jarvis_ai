@@ -238,11 +238,66 @@
         ><button id="doDelete">Удалить</button>
       </div>
     </dialog>
+    <dialog id="accountDialog" aria-labelledby="accountTitle">
+      <div class="top">
+        <strong id="accountTitle">Аккаунты на этом компьютере</strong
+        ><button id="accountClose" aria-label="Закрыть">×</button>
+      </div>
+      <p id="who"></p>
+      <form id="accountForm">
+        <label for="accountMode">Действие</label>
+        <select id="accountMode">
+          <option value="login">Войти в аккаунт</option>
+          <option value="create">Создать аккаунт</option>
+          <option value="password">Задать или изменить пароль</option>
+        </select>
+        <label id="accountPick"
+          >Аккаунт<select id="accountList"></select
+        ></label>
+        <label id="accountNameBox"
+          >Имя аккаунта<input
+            id="accountName"
+            maxlength="40"
+            autocomplete="off"
+        /></label>
+        <label id="oldBox"
+          >Текущий пароль<input
+            id="oldPass"
+            type="password"
+            autocomplete="off"
+            maxlength="128"
+        /></label>
+        <label id="passBox"
+          ><span id="accountLabel">Пароль</span
+          ><input
+            id="accountPass"
+            type="password"
+            autocomplete="off"
+            maxlength="128"
+        /></label>
+        <label id="repeatBox"
+          >Повторите пароль<input
+            id="repeatPass"
+            type="password"
+            autocomplete="off"
+            maxlength="128"
+        /></label>
+        <p id="accountError" role="alert"></p>
+        <button class="primary" id="enterAccount">Войти</button>
+      </form>
+      <button id="logoutAccount">Выйти из аккаунта</button>
+      <p>
+        У каждого аккаунта свои диалоги, заметки и настройки. Пароль защищает
+        вход в приложении. Файлы на диске не шифруются. Восстановления пароля по
+        почте нет.
+      </p>
+    </dialog>
     <dialog id="preferences">
       <div class="top">
         <strong>Настройки</strong
         ><button id="close" aria-label="Закрыть">×</button>
       </div>
+      <button id="accountMenu" class="primary">Аккаунты</button>
       <button id="openProfile">
         <svg viewBox="0 0 24 24">
           <circle cx="12" cy="8" r="4" />
@@ -276,6 +331,12 @@
       </section>
       <label for="models">Локальная модель Ollama</label>
       <select id="models"></select>
+      <label class="check"
+        ><input type="checkbox" id="autoModel" checked />Автовыбор локальной
+        модели</label
+      >
+      <p id="modelHint"></p>
+      <button id="betterModel" hidden></button>
       <p id="install"></p>
       <button id="download" hidden>Скачать модель</button>
       <button id="refresh">Обновить список моделей</button>
@@ -285,6 +346,10 @@
       >
       <label class="check"
         ><input type="checkbox" id="wake" />Слушать обращение</label
+      >
+      <label class="check"
+        ><input type="checkbox" id="interrupt" checked />Перебивать Джарвиса в
+        голосовом чате</label
       >
       <p id="voiceInfo">
         Произнесите «Джарвис» или «Помощник» и команду одной фразой. Микрофон
@@ -307,6 +372,17 @@
         <p id="previewStatus" role="status"></p>
       </section>
       <p id="ttsInfo"></p>
+      <section id="updateSection" hidden>
+        <strong id="version"></strong>
+        <div class="examples">
+          <button id="checkUpdate">Проверить обновление Джарвиса</button>
+          <button id="applyUpdate" hidden>Установить</button>
+          <button id="systemUpdates">Обновления программ Fedora</button>
+        </div>
+        <p role="status" id="updateStatus">
+          Проверка обращается к GitHub только по нажатию.
+        </p>
+      </section>
       <p>
         Распознавание голоса выполняется локально. Погода, «Вики», проверка
         сайтов и поиск в браузере используют интернет.
@@ -319,6 +395,12 @@
       </div>
       <section id="appSection" hidden>
         <button id="showApps">Приложения</button>
+        <button id="runChecks">Диагностика</button>
+        <div class="examples">
+          <button data-task="Какие программы открыты?">
+            Список открытых программ</button
+          ><button data-task="Закрой ">Закрыть окно</button>
+        </div>
         <p>
           Скажите «Открой Телеграм» или «Открой редактор и вставь Добрый день».
         </p>

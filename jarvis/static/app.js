@@ -1,3 +1,5 @@
+import { setupAccounts } from "./accounts.js";
+import { interruptDetector, speechParts } from "./interrupt.js";
 import { createJournal } from "./journal.js";
 import { setupWeather } from "./weather.js";
 import { NeuralOrb } from "./neuralOrb.js";
@@ -77,11 +79,13 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-async function call(path, data = {}) {
+async function call(path, data = {}, signal) {
   const pcm = path === "/listen";
   const response = await fetch(path, {
+    signal,
     method: "POST",
     headers: {
+      "X-Account": sessionStorage.getItem("jarvisSession") || "",
       "X-Jarvis": $("meta[name=jarvis]").content,
       "Content-Type": pcm ? "application/octet-stream" : "application/json",
     },
@@ -148,7 +152,9 @@ $("#showApps").onclick = async () => {
     field.oninput = () => {
       const q = field.value.trim().toLowerCase();
       const items = apps.filter((a) =>
-        [a.name, a.base, a.id].some((s) => s.toLowerCase().includes(q)),
+        [a.name, a.base, a.id, ...(a.aliases || [])].some((s) =>
+          s.toLowerCase().includes(q),
+        ),
       );
       status.textContent = items.length
         ? "Нажмите на программу для запуска · " + items.length
@@ -156,7 +162,10 @@ $("#showApps").onclick = async () => {
       list.replaceChildren(
         ...items.map((a) => {
           const b = document.createElement("button");
-          b.textContent = a.name + (a.flatpak ? " · Flatpak" : "");
+          b.textContent =
+            a.name +
+            (a.flatpak ? " · Flatpak" : "") +
+            (a.active ? " · запущено" : "");
           b.title = a.id;
           b.onclick = () => {
             if (busy) return;
@@ -172,6 +181,11 @@ $("#showApps").onclick = async () => {
   } catch (e) {
     status.textContent = e.message;
   }
+};
+$("#runChecks").onclick = () => {
+  if (busy) return;
+  $("#pilotPanel").close();
+  ask("Диагностика Джарвиса");
 };
 $("#pilotClose").onclick = () => $("#pilotPanel").close();
 document.querySelectorAll("[data-task]").forEach(
@@ -267,6 +281,8 @@ async function refresh() {
       "DESKTOP";
     $("#desktopHint").hidden = info.desktop;
     $("#appSection").hidden = info.platform !== "linux";
+    $("#updateSection").hidden = !info.fedora;
+    $("#version").textContent = "Jarvis AI · " + info.version;
     if (info.wayland) {
       $("#pilotGuide").textContent =
         "Wayland · Выберите доступное поле или окно и подтвердите действие. Если программа не предоставляет доступ, можно скопировать текст и нажать Ctrl+V.";
@@ -275,13 +291,24 @@ async function refresh() {
 
       $('[data-task^="Посмотри окно"]').textContent = "Выбрать снимок";
     }
-    const preferred = info.available.includes(journal.preferred())
-      ? journal.preferred()
-      : models.value || journal.preferred() || info.default;
+    const preferred = journal.preferred();
     const selected = info.available.includes(preferred)
       ? preferred
-      : info.available[0] ||
-        (info.models.includes(preferred) ? preferred : info.models[0]);
+      : info.default;
+    $("#autoModel").checked = !preferred;
+    const recommended = info.ollama.recommended;
+    $("#betterModel").hidden =
+      !info.ollama.connected ||
+      !recommended ||
+      info.available.includes(recommended);
+    $("#betterModel").textContent = "Выбрать для загрузки " + recommended;
+    $("#modelHint").textContent = info.ollama.ram
+      ? "ОЗУ " +
+        info.ollama.ram +
+        " ГБ · Рекомендую " +
+        recommended +
+        ". Автовыбор использует уже установленные модели."
+      : "";
     models.replaceChildren(
       ...info.models.map(
         (id) =>
@@ -324,19 +351,36 @@ async function refresh() {
     lastCheck = Date.now();
   }
 }
+$("#autoModel").onchange = async () => {
+  const auto = $("#autoModel").checked;
+  await journal.save({ model: auto ? "" : models.value });
+  if (auto) await refresh();
+};
+$("#betterModel").onclick = () => {
+  models.value = info.ollama.recommended;
+  modelStatus();
+  $("#download").focus();
+};
 models.onchange = () => {
+  $("#autoModel").checked = false;
   modelStatus();
   journal.save({ model: models.value });
 };
 $("#download").onclick = async () => {
   downloading = true;
-  const controls = [models, $("#download"), $("#refresh")];
+  const controls = [
+    models,
+    $("#download"),
+    $("#refresh"),
+    $("#autoModel"),
+    $("#betterModel"),
+  ];
   controls.forEach((el) => (el.disabled = true));
   $("#install").textContent =
     "Ollama загружает модель. Это может занять несколько минут…";
   try {
     await call("/download", { model: models.value });
-    await journal.save({ model: models.value });
+    await journal.save({ model: $("#autoModel").checked ? "" : models.value });
     await refresh();
   } catch (error) {
     $("#install").textContent = error.message;
@@ -346,6 +390,38 @@ $("#download").onclick = async () => {
   }
 };
 $("#refresh").onclick = refresh;
+let updating = false;
+async function update(action) {
+  if (updating || busy || downloading) return;
+  const apply = $("#applyUpdate"),
+    label = $("#updateStatus");
+  updating = true;
+  apply.hidden = true;
+  label.textContent =
+    action === "install" ? "Проверяю RPM перед установкой…" : "Проверяю…";
+  try {
+    const result = await call("/updates", {
+      action,
+      version: apply.dataset.version,
+    });
+    if (result.message) label.textContent = result.message;
+    else if (result.newer) {
+      apply.hidden = !info.desktop;
+      apply.dataset.version = result.version;
+      apply.textContent = "Скачать и установить " + result.version;
+      label.textContent = info.desktop
+        ? "Доступна версия " + result.version
+        : "Выполните jarvis-ai --update в терминале.";
+    } else label.textContent = "Установлена актуальная версия.";
+  } catch (error) {
+    label.textContent = error.message;
+  } finally {
+    updating = false;
+  }
+}
+$("#checkUpdate").onclick = () => update("check");
+$("#applyUpdate").onclick = () => update("install");
+$("#systemUpdates").onclick = () => update("system");
 $("#settings").onclick = () => {
   dialog.showModal();
   if (!downloading) refresh();
@@ -360,27 +436,71 @@ function audioEnabled(enabled) {
   spoken = enabled;
   $("#audio").setAttribute("aria-pressed", spoken);
   $("#slash").setAttribute("visibility", spoken ? "hidden" : "visible");
-  if (!spoken && playback) playback.pause();
+  if (!spoken) cancelSpeech();
 }
 
+let speechJob = null;
+function cancelSpeech() {
+  speechJob?.abort();
+  playback?.pause();
+}
 async function speak(text, test = false) {
   if (!test && !spoken) return;
-  const session = generation;
+  const session = generation,
+    job = new AbortController();
+  speechJob = job;
+  const listener =
+    conversation && capture && !test && $("#interrupt").checked
+      ? capture
+      : null;
+  if (listener) {
+    listener.detect = interruptDetector(listener.noise);
+    $("#hint").textContent = "Можно перебить · просто начните говорить";
+  }
   let url;
   try {
-    url = URL.createObjectURL(
-      await call("/speak", { text: text.slice(0, 1500) }),
-    );
-    if ((!test && !spoken) || session !== generation) return;
-    state("speak");
-    playback = new Audio(url);
-    await new Promise((resolve, reject) => {
-      playback.onended = playback.onpause = resolve;
-      playback.onerror = reject;
-      playback.play().catch(reject);
-    });
-    if (capture) await new Promise((resolve) => setTimeout(resolve, 300));
+    const parts = speechParts(text);
+    const prepare = (part) =>
+      call("/speak", { text: part }, job.signal).then(
+        (blob) => ({ blob }),
+        (error) => ({ error }),
+      );
+    if (!parts.length) return;
+    let next = prepare(parts.shift());
+    while (next) {
+      const { blob, error } = await next;
+      if (job.signal.aborted || (!test && !spoken) || session !== generation)
+        return;
+      if (error) throw error;
+      url = URL.createObjectURL(blob);
+      state("speak");
+      playback = new Audio(url);
+      next = parts.length ? prepare(parts.shift()) : null;
+      await new Promise((resolve, reject) => {
+        playback.onended = playback.onpause = resolve;
+        playback.onerror = reject;
+        job.signal.addEventListener("abort", resolve, { once: true });
+        playback.play().catch(reject);
+      });
+      URL.revokeObjectURL(url);
+      url = null;
+      playback = null;
+      if (job.signal.aborted) return;
+    }
+    if (capture && !job.signal.aborted)
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 200);
+        job.signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      });
   } catch {
+    if (job.signal.aborted || session !== generation) return;
     if (test)
       throw Error(
         "Не удалось воспроизвести голос. Проверьте аудиовыход или выберите системный голос.",
@@ -390,8 +510,11 @@ async function speak(text, test = false) {
       "Система",
     );
   } finally {
+    job.abort();
+    if (listener) listener.detect = null;
     if (url) URL.revokeObjectURL(url);
     playback = null;
+    speechJob = null;
   }
 }
 function working(value) {
@@ -407,7 +530,11 @@ function working(value) {
   wake.disabled = !info?.stt || conversation || value;
   if (!value) {
     state("idle");
-    if (capture) arm();
+    if (capture?.interrupted) {
+      capture.interrupted = false;
+      state("listen");
+      $("#hint").textContent = "Слушаю вас…";
+    } else if (capture) arm();
   }
 }
 async function ask(text, displayText = text) {
@@ -481,7 +608,7 @@ function stop() {
   }
   capture = null;
   if (conversation) {
-    playback?.pause();
+    cancelSpeech();
     audioEnabled(wasSpoken);
   }
   conversation = false;
@@ -579,25 +706,44 @@ async function listen(talk = false) {
     await context.audioWorklet.addModule("/pcm.js");
     if (session !== generation) return;
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true },
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
     });
     if (session !== generation) return;
     const node = new AudioWorkletNode(context, "pcm");
     context.createMediaStreamSource(stream).connect(node);
     node.connect(context.destination);
-    capture = { context, stream, node };
+    capture = { context, stream, node, noise: 0 };
     stream.getAudioTracks()[0].onended = () => {
       if (capture?.node === node) stop();
     };
     arm();
     mic.setAttribute("aria-pressed", "true");
     node.port.onmessage = ({ data }) => {
-      if (busy || capture?.node !== node) return;
+      if (capture?.node !== node) return;
       const c = capture;
-      level = Math.min(
-        1,
-        Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length) / 4000,
-      );
+      if (busy && !(conversation && c.detect && !c.interrupted)) return;
+      const rms = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length);
+      level = Math.min(1, rms / 4000);
+      if (busy) {
+        const onset = c.detect(data, rms);
+        if (onset) {
+          Object.assign(c, {
+            blocks: onset,
+            heard: true,
+            quiet: 0,
+            interrupted: true,
+            detect: null,
+          });
+          cancelSpeech();
+        }
+        return;
+      }
+      if (!c.heard && level <= 0.09) c.noise = c.noise * 0.9 + rms * 0.1;
       c.blocks.push(data);
       if (level > 0.09) {
         if (!c.heard) state("listen");
@@ -629,7 +775,18 @@ window.addEventListener("pagehide", stop);
 
 setupWeather(call);
 working(true);
+await setupAccounts(
+  call,
+  () => {
+    stop();
+    secret.value = "";
+  },
+  () => busy || downloading,
+);
 const savedProfile = await journal.init();
+$("#interrupt").checked = savedProfile.interrupt !== false;
+$("#interrupt").onchange = () =>
+  journal.save({ interrupt: $("#interrupt").checked });
 if (savedProfile.light) {
   light.checked = true;
   applyLight();

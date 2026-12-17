@@ -12,8 +12,20 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import appmenu, assistant, brain, journal, linux, online, speech, storage, voice
-from .weather import Weather
+from . import (
+    appmenu,
+    assistant,
+    brain,
+    journal,
+    linux,
+    online,
+    running,
+    speech,
+    storage,
+    updates,
+    voice,
+)
+from .accounts import Accounts
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
@@ -31,7 +43,11 @@ class Server(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.entry = "/"
         self.review = None
-        self.weather = Weather()
+        self.accounts = Accounts()
+
+    @property
+    def weather(self):
+        return self.accounts.primary_weather
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -87,14 +103,63 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= (1_000_000 if self.path == "/listen" else 65536):
                 return self.send({}, 413)
             raw = self.rfile.read(size)
+            token = self.headers.get("X-Account", "")
+            if self.path == "/accounts":
+                try:
+                    request = json.loads(raw)
+                    if not isinstance(request, dict):
+                        return self.send({}, 400)
+                    return self.send(self.server.accounts.handle(request, token))
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 400)
+            session = self.server.accounts.resolve(token)
+            if not session:
+                return self.send({"error": "Войдите в аккаунт."}, 401)
+            account, weather = session
+            storage.account.set(account)
             if self.path == "/listen":
                 return self.send({"text": voice.recognize(raw)})
             data = json.loads(raw)
             if not isinstance(data, dict):
                 return self.send({}, 400)
+            if self.path == "/updates":
+                try:
+                    if data.get("action") == "system" and sys.platform.startswith(
+                        "linux"
+                    ):
+                        return self.send({"message": updates.system_updates()})
+                    release = updates.check()
+                    if data.get("action") == "install":
+                        if not self.server.review or release["version"] != data.get(
+                            "version"
+                        ):
+                            raise ValueError("Проверьте версию в приложении Джарвис.")
+                        return self.send(
+                            {"message": updates.install(release, self.server.review)}
+                        )
+                    return self.send(release)
+                except (ValueError, subprocess.SubprocessError, OSError) as exc:
+                    return self.send(
+                        {"error": str(exc) or "Ошибка проверки выпуска."}, 400
+                    )
             if self.path == "/apps" and sys.platform.startswith("linux"):
                 try:
-                    return self.send({"apps": appmenu.catalog()})
+                    processes = running.active_names()
+                    return self.send(
+                        {
+                            "apps": [
+                                {
+                                    "name": a["name"],
+                                    "id": a["id"],
+                                    "base": a["base"],
+                                    "flatpak": a["flatpak"],
+                                    "aliases": appmenu.aliases(a),
+                                    "active": running.is_running(a, processes),
+                                }
+                                for a in appmenu.catalog()
+                            ]
+                        }
+                    )
                 except ValueError as exc:
                     return self.send({"error": str(exc)}, 503)
             if self.path in ("/history", "/profile"):
@@ -122,12 +187,15 @@ class Handler(BaseHTTPRequestHandler):
                         ),
                         "ollama": status,
                         "desktop": self.server.review is not None,
+                        "version": updates.VERSION,
+                        "fedora": sys.platform.startswith("linux")
+                        and Path("/usr/bin/dnf").exists(),
                         "platform": sys.platform,
                         "distribution": linux.distribution()
                         if sys.platform.startswith("linux")
                         else None,
                         "wayland": linux.wayland(),
-                        "default": brain.DEFAULT,
+                        "default": status.get("auto", brain.DEFAULT),
                         "available": status["available"],
                         "tts": sound["system"] or sound["voice"] in sound["installed"],
                         "speech": sound,
@@ -147,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({"error": str(exc)}, 400)
             if self.path == "/weather":
                 try:
-                    return self.send({"report": self.server.weather.update(data)})
+                    return self.send({"report": weather.update(data)})
                 except ValueError as exc:
                     return self.send({"error": str(exc)}, 400)
             if self.path == "/events":
@@ -175,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                     text.strip(),
                     history,
                     model,
-                    self.server.weather,
+                    weather,
                     key=data.get("key"),
                     review=self.server.review,
                     profile=profile,
@@ -189,6 +257,9 @@ class Handler(BaseHTTPRequestHandler):
                         result["save_error"] = True
                 return self.send(result)
             self.send({}, 404)
+        except (BrokenPipeError, ConnectionResetError):
+            # The user can interrupt a pending speech request.
+            return
         except sqlite3.Error:
             return self.send(
                 {
@@ -217,7 +288,20 @@ def main():
     parser.add_argument(
         "--diagnose", action="store_true", help="проверить Ollama и озвучку"
     )
+    parser.add_argument(
+        "--update", action="store_true", help="проверить и установить обновление Fedora"
+    )
     args = parser.parse_args()
+    if args.update:
+        try:
+            release = updates.check()
+            print(
+                f"Jarvis AI {updates.VERSION} · Последняя версия {release['version']}"
+            )
+            print(updates.install(release))
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
+        return
     if args.diagnose:
         status = brain.probe()
         sound = speech.status()
@@ -238,6 +322,10 @@ def main():
                 print(
                     "Проверьте сеанс рабочего стола. На Fedora нужны python3-gobject-base, gobject-introspection и at-spi2-core."
                 )
+        if status.get("auto"):
+            print(
+                f"ОЗУ {status['ram']} ГБ · Автовыбор {status['auto']} · Рекомендация {status['recommended']}"
+            )
         print(status["detail"])
         print("Локальные модели —", ", ".join(status["available"]) or "нет")
         print(
@@ -246,12 +334,9 @@ def main():
         )
         return
     if args.ask:
-        available = brain.available()
-        model = (
-            brain.DEFAULT
-            if brain.DEFAULT in available or not available
-            else available[0]
-        )
+        if not Accounts().resolve(""):
+            parser.error("Для доступа к защищённому профилю войдите в приложении.")
+        model = brain.probe().get("auto", brain.DEFAULT)
         print(assistant.reply(args.ask, [], model)["text"])
         return
     with Server(args.port) as server:
