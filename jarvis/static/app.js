@@ -131,6 +131,48 @@ provider.onchange = () => {
   modelStatus();
 };
 $("#pilot").onclick = () => $("#pilotPanel").showModal();
+$("#closeApps").onclick = () => $("#appsPanel").close();
+$("#showApps").onclick = async () => {
+  const panel = $("#appsPanel"),
+    list = $("#appList"),
+    status = $("#appCount"),
+    field = $("#filterApps");
+  field.value = "";
+  field.oninput = null;
+  list.replaceChildren();
+  status.textContent = "Читаю меню программ…";
+  panel.showModal();
+  field.focus();
+  try {
+    const { apps } = await call("/apps");
+    field.oninput = () => {
+      const q = field.value.trim().toLowerCase();
+      const items = apps.filter((a) =>
+        [a.name, a.base, a.id].some((s) => s.toLowerCase().includes(q)),
+      );
+      status.textContent = items.length
+        ? "Нажмите на программу для запуска · " + items.length
+        : "Программы не найдены";
+      list.replaceChildren(
+        ...items.map((a) => {
+          const b = document.createElement("button");
+          b.textContent = a.name + (a.flatpak ? " · Flatpak" : "");
+          b.title = a.id;
+          b.onclick = () => {
+            if (busy) return;
+            panel.close();
+            $("#pilotPanel").close();
+            ask("Открой " + a.id, "Открой " + a.name);
+          };
+          return b;
+        }),
+      );
+    };
+    field.oninput();
+  } catch (e) {
+    status.textContent = e.message;
+  }
+};
 $("#pilotClose").onclick = () => $("#pilotPanel").close();
 document.querySelectorAll("[data-task]").forEach(
   (b) =>
@@ -224,12 +266,13 @@ async function refresh() {
       { darwin: "macOS", win32: "WINDOWS", linux: "LINUX" }[info.platform] ||
       "DESKTOP";
     $("#desktopHint").hidden = info.desktop;
+    $("#appSection").hidden = info.platform !== "linux";
     if (info.wayland) {
       $("#pilotGuide").textContent =
-        "Wayland · Проверьте текст и подтвердите копирование. Перейдите в нужное окно и нажмите Ctrl+V. Для поиска сначала нажмите Ctrl+F.";
+        "Wayland · Выберите доступное поле или окно и подтвердите действие. Если программа не предоставляет доступ, можно скопировать текст и нажать Ctrl+V.";
       $("#pilotMore").textContent =
-        "Для анализа сохраните снимок окна, скачайте qwen3-vl:2b и выберите файл. Вкладки и прокрутка управляются вручную.";
-      $('[data-task^="Пилот, вставь"]').textContent = "Скопировать текст";
+        "Для анализа сохраните снимок окна, скачайте qwen3-vl:2b и выберите файл. Доступность действий зависит от программы.";
+
       $('[data-task^="Посмотри окно"]').textContent = "Выбрать снимок";
     }
     const preferred = info.available.includes(journal.preferred())
@@ -367,13 +410,13 @@ function working(value) {
     if (capture) arm();
   }
 }
-async function ask(text) {
+async function ask(text, displayText = text) {
   if (!text.trim() || busy || !info) return;
   if (capture && !wake.checked && !conversation) stop();
   const session = generation;
   working(true);
   state("normal");
-  message(text);
+  message(displayText);
   $("#input").value = "";
   try {
     if (
@@ -382,7 +425,7 @@ async function ask(text) {
       !info.available.length &&
       Date.now() - lastCheck > 5000
     )
-      await refresh();
+      void refresh();
     const result = await call("/ask", {
       ...journal.params(),
       text,

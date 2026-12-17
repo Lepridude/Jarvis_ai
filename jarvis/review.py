@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import linux, pilot, windows
+from . import appmenu, linux, pilot, windows
 
 
 def select(view, task, steps):
@@ -144,7 +144,7 @@ def manual(view, task, steps):
             raise ValueError("Не удалось прочитать снимок.")
     elif len(steps) != 1 or steps[0][0] not in ("find", "paste"):
         raise ValueError(
-            "В Wayland доступны «Пилот, составь», «вставь» и «найди» через буфер обмена. Вкладки и прокрутку переключайте вручную."
+            "Не найден доступный элемент Wayland. Откройте нужное окно и запросите одно действие. Программа должна поддерживать AT-SPI."
         )
 
     dialog = QMessageBox(view)
@@ -184,6 +184,62 @@ def manual(view, task, steps):
     return "Текст скопирован. Перейдите в нужное окно и нажмите " + shortcut + "."
 
 
+def choose_field(view, task, step, targets):
+    action, text = step
+    dialog = QDialog(view)
+    dialog.setWindowTitle("Джарвис · Wayland")
+    dialog.resize(540, 335)
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(
+        QLabel("Выберите окно и элемент. Проверьте действие перед запуском.")
+    )
+    picker = QComboBox()
+    picker.setPlaceholderText("Выбрать поле или окно…")
+    for item in targets:
+        picker.addItem(item["label"])
+    picker.setCurrentIndex(-1)
+    layout.addWidget(picker)
+    preview = QPlainTextEdit()
+    preview.setReadOnly(True)
+    detail = (
+        "Поиск читает текст выбранного поля локально."
+        if action == "find"
+        else "Действие будет выполнено только в выбранном элементе."
+    )
+    preview.setPlainText(
+        task + "\n\n" + pilot.LABELS[action] + "\n" + text + "\n\n" + detail
+    )
+    layout.addWidget(preview)
+    buttons = QDialogButtonBox()
+    cancel = buttons.addButton("Отмена", QDialogButtonBox.ButtonRole.RejectRole)
+    cancel.setDefault(True)
+    approve = buttons.addButton("Выполнить", QDialogButtonBox.ButtonRole.AcceptRole)
+    approve.setAutoDefault(False)
+    approve.setEnabled(False)
+    picker.currentIndexChanged.connect(lambda index: approve.setEnabled(index >= 0))
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    refresh = buttons.addButton("Обновить", QDialogButtonBox.ButtonRole.ActionRole)
+    refresh.setAutoDefault(False)
+    refresh.clicked.connect(lambda: dialog.done(3))
+    if action in ("find", "paste"):
+        copy = buttons.addButton("Через буфер", QDialogButtonBox.ButtonRole.ActionRole)
+        copy.setAutoDefault(False)
+        copy.clicked.connect(lambda: dialog.done(2))
+    layout.addWidget(buttons)
+    QTimer.singleShot(90000, dialog, dialog.reject)
+    code = dialog.exec()
+    index = picker.currentIndex()
+    dialog.deleteLater()
+    if code == 3:
+        return "refresh"
+    if code == 2:
+        return None
+    if code != 1 or index < 0:
+        raise ValueError("Действие отменено.")
+    return targets[index]["key"]
+
+
 class Review(QObject):
     requested = Signal(object)
 
@@ -198,10 +254,36 @@ class Review(QObject):
             raise ValueError("Завершите предыдущую проверку.")
         try:
             job = {"task": task, "steps": steps, "done": threading.Event()}
-            self.requested.emit(job)
-            job["done"].wait()
+            while True:
+                if linux.wayland() and len(steps) == 1:
+                    try:
+                        job["targets"] = appmenu.call(
+                            "targets", action=steps[0][0], skip=os.getpid()
+                        )
+                    except ValueError:
+                        job["targets"] = []
+                job["done"].clear()
+                self.requested.emit(job)
+                job["done"].wait()
+                if job.get("approved") != "refresh":
+                    break
+                job.pop("approved")
             if "error" in job:
                 raise ValueError(job["error"])
+            if "approved" in job:
+                action, text = steps[0]
+                try:
+                    return appmenu.call(
+                        "apply",
+                        action=action,
+                        text=text,
+                        key=job["approved"],
+                        skip=os.getpid(),
+                    )
+                except ValueError as exc:
+                    raise ValueError(
+                        "Нет подтверждения от программы. Проверьте результат перед повтором."
+                    ) from exc
             return job["result"]
         finally:
             self.lock.release()
@@ -211,6 +293,13 @@ class Review(QObject):
         try:
             steps = job["steps"]
             if linux.wayland():
+                if job.get("targets"):
+                    selected = choose_field(
+                        self.view, job["task"], steps[0], job["targets"]
+                    )
+                    if selected is not None:
+                        job["approved"] = selected
+                        return
                 job["result"] = manual(self.view, job["task"], steps)
                 return
             adapter, target = select(self.view, job["task"], steps)

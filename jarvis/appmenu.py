@@ -1,0 +1,237 @@
+"""Local application discovery and explicit voice commands for Linux."""
+
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import linux, pilot, web
+from .safety import looks_secret
+
+BRIDGE = Path(__file__).with_name("gnome_bridge.py")
+NAMES = {
+    "org.gnome.TextEditor kate kwrite gedit mousepad xed": "редактор|текстовый редактор|блокнот",
+    "org.gnome.Calculator kcalc kalk": "калькулятор|кальк",
+    "org.gnome.Nautilus dolphin thunar nemo": "файлы|файловый менеджер|проводник|домашнюю папку",
+    "org.telegram.desktop telegramdesktop telegram": "телега|телегу|телеграм|телеграмм|телеграм десктоп|тг|telegram",
+    "discord": "дискорд|дис корд",
+    "vesktop": "весктоп",
+    "steam": "стим",
+    "spotify": "спотифай|споти фай",
+    "code com.visualstudio.code code-oss": "vs code|вс код|ви эс код|висуал студио код|вижуал студио код|визуал студио код|visual studio code",
+    "codium": "вс кодиум",
+    "obsstudio obs": "обс|о би эс|обс студио|obs",
+    "org.gnome.Ptyxis org.gnome.Console konsole gnome-terminal kitty alacritty": "терминал|консоль",
+    "org.gnome.Settings systemsettings gnome-control-center": "настройки|настройки системы|параметры системы",
+    "org.gnome.Software plasma-discover": "магазин приложений|центр приложений",
+    "org.gnome.SystemMonitor plasma-systemmonitor": "диспетчер задач|системный монитор",
+    "libreoffice-writer": "ворд|либре офис райтер|writer",
+    "libreoffice-calc": "эксель|таблицы|либре офис кальк",
+    "libreoffice-startcenter org.libreoffice.LibreOffice": "либре офис|либреофис|libreoffice",
+    "vlc": "влс|ви эл си",
+    "gimp": "гимп",
+    "krita": "крита",
+    "blender": "блендер",
+    "thunderbird": "почта|тандерберд",
+    "yandex-browser yandex_browser browser.yandex.ru": "яндекс браузер",
+    "brave-browser brave": "брейв|брэйв",
+    "zoom": "зум",
+    "whatsapp": "ватсап|вотсап",
+}
+LIST = {
+    "приложения",
+    "мои приложения",
+    "покажи приложения",
+    "список приложений",
+    "какие программы установлены",
+    "какие приложения установлены",
+    "какие приложения ты можешь открыть",
+    "покажи программы",
+    "открой приложения",
+    "открой список приложений",
+    "какие приложения есть",
+    "что ты можешь открыть",
+}
+OPEN = re.compile(
+    r"^(?:открой|откроешь|открыть|запусти|запустишь|запустить|включи)[ ,]+(?:мне )?(?:пожалуйста[ ,]+)?(?:(?:программу|приложение) )?(.+)$",
+    re.IGNORECASE,
+)
+ACTION = re.compile(
+    r"(.+?)\s*,?\s+(?:и затем|и|затем|потом) (вставь|напечатай|напиши|найди|составь) (.+)",
+    re.IGNORECASE,
+)
+
+
+def call(op, **data):
+    env = os.environ.copy()
+    folders = (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    folders.extend(
+        [
+            str(Path.home() / ".local/share/flatpak/exports/share"),
+            "/var/lib/flatpak/exports/share",
+        ]
+    )
+    env["XDG_DATA_DIRS"] = ":".join(dict.fromkeys(folders))
+    try:
+        proc = subprocess.run(
+            ["/usr/bin/python3", "-I", str(BRIDGE)],
+            input=json.dumps({"op": op, **data}),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=7,
+            check=True,
+            env=env,
+        )
+        return json.loads(proc.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError(
+            "Нет ответа рабочего стола. Проверьте сеанс Linux и зависимости командой jarvis-ai --diagnose."
+        ) from exc
+
+
+def catalog():
+    if not sys.platform.startswith("linux"):
+        return []
+    return sorted(call("menu"), key=lambda item: item["name"].casefold())
+
+
+def normal(name):
+    return re.sub(r"[ ._–-]+", "", name.casefold().replace("ё", "е"))
+
+
+def match(query, apps):
+    key = normal(query)
+    if not key:
+        return []
+
+    def ids(app):
+        stem = app["id"].removesuffix(".desktop")
+        return {normal(stem), normal(stem.split(".")[-1])}
+
+    if selected := [a for a in apps if query.casefold() == a["id"].casefold()]:
+        return selected
+    exact = [
+        a
+        for a in apps
+        if key in {normal(a[k]) for k in ("name", "base", "id")} or key in ids(a)
+    ]
+    if exact:
+        return exact
+    for group, aliases in NAMES.items():
+        if key in map(normal, aliases.split("|")):
+            choices = group.split()
+            if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
+                choices.sort(key=lambda s: s.startswith("org.gnome"))
+            for token in choices:
+                matches = [a for a in apps if normal(token) in ids(a)]
+                if matches:
+                    return matches
+    return []
+
+
+def open_app(query):
+    if len(query) > 120 or looks_secret(query) or any(c in query for c in "/\\;$|<>\n"):
+        return False, "Укажите только название приложения из меню."
+    try:
+        apps = catalog()
+    except ValueError:
+        apps = None
+    choices = match(query, apps or [])
+    if len(choices) > 1:
+        return (
+            False,
+            "Есть несколько вариантов. Выберите нужный в разделе «Пилот → Приложения».",
+        )
+    if choices:
+        app = choices[0]
+        if call("launch", id=app["id"]):
+            return True, "Передал запрос на запуск — " + app["name"] + "."
+        return False, "Приложение не запустилось. Обновите список в «Пилоте»."
+    name = query.lower()
+    if name in linux.APPS or name in (
+        "телеграм",
+        "телеграмм",
+        "telegram",
+        "телегу",
+        "телега",
+        "тг",
+    ):
+        if name in ("телегу", "телега", "тг"):
+            name = "телеграм"
+        answer = linux.desktop("открой " + name)
+        return answer.startswith("Открываю"), answer
+    if apps is None:
+        return False, "Меню приложений недоступно. Запустите jarvis-ai --diagnose."
+    close = difflib.get_close_matches(
+        normal(query), [normal(a["name"]) for a in apps], n=3, cutoff=0.6
+    )
+    hints = [a["name"] for a in apps if normal(a["name"]) in close]
+    return False, "Не нашёл программу в меню. " + (
+        "Возможно, вы имели в виду " + ", ".join(hints) + "?"
+        if hints
+        else "Откройте «Пилот → Приложения» и выберите её из списка."
+    )
+
+
+def handle(said, review, model, key):
+    if not sys.platform.startswith("linux"):
+        return None
+    command = web.clean(said)
+    # Punctuation and consecutive spaces in a literal insertion are significant.
+    if re.search(r"\b(?:вставь|напечатай|напиши)\s+", said, re.IGNORECASE):
+        command = said.strip()
+        for _ in range(5):
+            command = web.FILLER.sub("", command, count=1)
+    phrase = re.sub(r"^(?:режим )?пилот[ ,:]+", "", command, flags=re.IGNORECASE)
+
+    def answer(text):
+        return {"source": "Приложения", "private": True, "text": text}
+
+    if phrase.lower() in LIST:
+        apps = catalog()
+        return answer(
+            f"В меню программ — {len(apps)}. "
+            + ", ".join(item["name"] for item in apps[:30])
+            + ". Полный список в разделе «Пилот → Приложения»."
+        )
+    if len(linux.legacy_steps(phrase.lower())) > 1:
+        return answer(linux.sequence(phrase.lower()))
+    launch = OPEN.fullmatch(phrase)
+    task = None
+    if phrase.lower() in linux.SOUND or phrase.lower() in linux.MEDIA:
+        return answer(linux.desktop(phrase.lower()))
+    if launch:
+        name = launch[1]
+        if action := ACTION.fullmatch(name):
+            name, verb, body = action.groups()
+            verb = {"напечатай": "вставь", "напиши": "вставь"}.get(
+                verb.lower(), verb.lower()
+            )
+            task = verb + " " + body
+        else:
+            return answer(open_app(name)[1])
+    elif phrase.lower() in pilot.ALIASES or re.fullmatch(
+        r"(?:вставь|напечатай|найди в окне) .+", phrase, re.IGNORECASE
+    ):
+        task = re.sub(
+            r"^(?:вставь в окно|напечатай) ", "вставь ", phrase, flags=re.IGNORECASE
+        )
+    if not task:
+        return None
+    if review is None:
+        return answer(
+            "Управление полями и окнами доступно в приложении Джарвис. Запустите jarvis-ai."
+        )
+    steps = pilot.plan(task, model, key)
+    if launch:
+        ok, message = open_app(name)
+        if not ok:
+            return answer(message)
+        # GIO acknowledges launch before the new window is registered.
+        time.sleep(0.9)
+    return answer(review.submit(phrase, steps))

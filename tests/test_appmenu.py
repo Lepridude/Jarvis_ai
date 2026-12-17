@@ -1,0 +1,139 @@
+import os
+import unittest
+from unittest.mock import Mock, patch
+
+from jarvis import appmenu, assistant, brain, journal, online
+
+
+def entry(identifier, name):
+    return {"id": identifier + ".desktop", "base": name, "name": name, "flatpak": True}
+
+
+APPS = [
+    entry("org.telegram.desktop", "Telegram Desktop"),
+    entry("com.discordapp.Discord", "Discord"),
+    entry("org.gnome.TextEditor", "Text Editor"),
+    entry("org.kde.kate", "Kate"),
+    entry("com.visualstudio.code", "Visual Studio Code"),
+    entry("com.valvesoftware.Steam", "Steam"),
+    entry("org.gnome.Ptyxis", "Terminal"),
+    entry("example.Custom", "Моя программа"),
+]
+
+
+@patch("sys.platform", "linux")
+class Applications(unittest.TestCase):
+    def setUp(self):
+        catalog = patch("jarvis.appmenu.catalog", return_value=APPS)
+        self.catalog = catalog.start()
+        self.addCleanup(catalog.stop)
+        bridge = patch("jarvis.appmenu.call", return_value=True)
+        self.call = bridge.start()
+        self.addCleanup(bridge.stop)
+        llm = patch("jarvis.brain.chat", side_effect=AssertionError("unexpected AI"))
+        self.chat = llm.start()
+        self.addCleanup(llm.stop)
+
+    def test_commands(self):
+        for phrase, index in [
+            ("Джарвис, хорошо, открой телегу", 0),
+            ("Пожалуйста, запусти мне приложение Дискорд!", 1),
+            ("Пилот, открой Kate", 3),
+            ("можешь открыть ви эс код?", 4),
+            ("запусти стим", 5),
+            ("открой терминал", 6),
+            ("Запусти Моя программа", 7),
+            ("открой example.Custom.desktop", 7),
+        ]:
+            with self.subTest(phrase=phrase):
+                result = assistant.reply(phrase, [], online.ROUTER)
+                self.call.assert_called_with("launch", id=APPS[index]["id"])
+                self.assertIn(APPS[index]["name"], result["text"])
+                self.assertFalse(journal.keep(phrase, result))
+
+    def test_catalog(self):
+        result = assistant.reply("Какие программы установлены?", [], brain.DEFAULT)
+        self.assertIn("Telegram Desktop", result["text"])
+        self.assertFalse(journal.keep("Покажи приложения", result))
+        self.call.assert_not_called()
+
+    def test_kde(self):
+        for desktop, ix in (("KDE", 3), ("GNOME", 2)):
+            with patch.dict(os.environ, XDG_CURRENT_DESKTOP=desktop):
+                assistant.reply("Открой редактор", [], brain.DEFAULT)
+                self.call.assert_called_with("launch", id=APPS[ix]["id"])
+
+    def test_ambiguity(self):
+        self.catalog.return_value = [
+            entry("a.steam", "Steam"),
+            entry("b.steam", "Steam"),
+        ]
+        self.assertIn(
+            "несколько", assistant.reply("Запусти Steam", [], brain.DEFAULT)["text"]
+        )
+        self.call.assert_not_called()
+        assistant.reply("открой b.steam.desktop", [], brain.DEFAULT)
+        self.call.assert_called_once_with("launch", id="b.steam.desktop")
+
+    def test_reject_unsafe_and_unknown(self):
+        for item in [
+            "Дискор",
+            "программа; echo test",
+            "/tmp/test.desktop",
+            "$(echo)",
+            "стим --foo",
+            "терминал и выполни ls",
+            "вот пароль: 12345",
+        ]:
+            result = assistant.reply("Открой " + item, [], brain.DEFAULT)
+            self.assertTrue(result["private"])
+        self.call.assert_not_called()
+
+    @patch("jarvis.appmenu.time.sleep")
+    def test_open_then_paste(self, sleep):
+        review = Mock()
+        review.submit.return_value = "Вставлено"
+        phrase = "Открой Kate и напиши Добрый  день!"
+        result = assistant.reply(phrase, [], brain.DEFAULT, review=review)
+        review.submit.assert_called_once_with(phrase, (("paste", "Добрый  день!"),))
+        self.call.assert_called_once_with("launch", id=APPS[3]["id"])
+        self.assertFalse(journal.keep(phrase, result))
+
+    def test_no_partial_execution(self):
+        review = Mock()
+        for phrase in (
+            "Открой Kate и вставь пароль: 12345",
+            "Открой несуществующее и вставь текст",
+        ):
+            assistant.reply(phrase, [], brain.DEFAULT, review=review)
+        review.submit.assert_not_called()
+        self.call.assert_not_called()
+
+    def test_actions_without_wake(self):
+        review = Mock()
+        for phrase, action, text in [
+            ("Найди в окне Отчёт", "find", "Отчёт"),
+            ("Вставь Привет!", "paste", "Привет!"),
+            ("Следующая вкладка", "next", ""),
+            ("Прокрути вниз", "down", ""),
+        ]:
+            assistant.reply(phrase, [], brain.DEFAULT, review=review)
+            review.submit.assert_called_with(phrase, ((action, text),))
+
+    def test_cancel_is_private(self):
+        review = Mock()
+        review.submit.side_effect = ValueError("Действие отменено.")
+        result = assistant.reply("Вставь Привет", [], brain.DEFAULT, review=review)
+        self.assertTrue(result["private"])
+        self.assertIn("отменено", result["text"])
+
+    def test_not_a_command(self):
+        for phrase in ("не открывай стим", "как открыть Kate", "расскажи о дискорде"):
+            self.assertIsNone(appmenu.handle(phrase, None, brain.DEFAULT, None))
+        self.call.assert_not_called()
+
+    def test_offline_error(self):
+        self.catalog.side_effect = ValueError("нет GIO")
+        result = assistant.reply("Запусти Discord", [], brain.DEFAULT)
+        self.assertIn("--diagnose", result["text"])
+        self.call.assert_not_called()

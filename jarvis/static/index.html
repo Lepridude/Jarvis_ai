@@ -317,6 +317,12 @@
         <strong>Пилот</strong
         ><button id="pilotClose" aria-label="Закрыть панель Пилота">×</button>
       </div>
+      <section id="appSection" hidden>
+        <button id="showApps">Приложения</button>
+        <p>
+          Скажите «Открой Телеграм» или «Открой редактор и вставь Добрый день».
+        </p>
+      </section>
       <p id="pilotGuide">
         Откройте приложение и поставьте курсор в нужное поле. Перед действием
         выберите окно и проверьте весь план. Вставка заменит буфер обмена.
@@ -345,6 +351,20 @@
         <button data-task="Проверь интернет">Проверить интернет</button>
       </div>
       <p id="desktopHint" hidden>Откройте приложение Qt для доступа к окнам.</p>
+    </dialog>
+    <dialog id="appsPanel" aria-labelledby="appsTitle">
+      <div class="top">
+        <strong id="appsTitle">Приложения</strong>
+        <button id="closeApps" aria-label="Закрыть список приложений">×</button>
+      </div>
+      <input
+        id="filterApps"
+        type="search"
+        aria-label="Найти приложение"
+        placeholder="Поиск по названию"
+      />
+      <p id="appCount" role="status"></p>
+      <div id="appList" class="examples"></div>
     </dialog>
     <dialog id="weatherPanel" aria-labelledby="wxTitle">
       <div class="top">

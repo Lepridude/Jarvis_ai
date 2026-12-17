@@ -12,7 +12,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import assistant, brain, journal, linux, online, speech, storage, voice
+from . import appmenu, assistant, brain, journal, linux, online, speech, storage, voice
 from .weather import Weather
 
 STATIC = Path(__file__).with_name("static")
@@ -92,6 +92,11 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(raw)
             if not isinstance(data, dict):
                 return self.send({}, 400)
+            if self.path == "/apps" and sys.platform.startswith("linux"):
+                try:
+                    return self.send({"apps": appmenu.catalog()})
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 503)
             if self.path in ("/history", "/profile"):
                 try:
                     if self.path == "/history":
@@ -216,6 +221,23 @@ def main():
     if args.diagnose:
         status = brain.probe()
         sound = speech.status()
+        if sys.platform.startswith("linux"):
+            print(
+                linux.distribution(),
+                "Wayland"
+                if linux.wayland()
+                else "X11"
+                if os.getenv("DISPLAY")
+                else "нет графического сеанса",
+            )
+            try:
+                print("Программ в меню —", len(appmenu.catalog()))
+                if linux.wayland():
+                    print("AT-SPI, доступных приложений —", appmenu.call("check"))
+            except ValueError:
+                print(
+                    "Проверьте сеанс рабочего стола. На Fedora нужны python3-gobject-base, gobject-introspection и at-spi2-core."
+                )
         print(status["detail"])
         print("Локальные модели —", ", ".join(status["available"]) or "нет")
         print(

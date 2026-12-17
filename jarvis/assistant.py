@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 
-from . import brain, journal, online, pilot, storage, web
+from . import appmenu, brain, journal, online, pilot, storage, web
 from .calculator import calculate
 from .files import find_files
 from .linux import legacy_steps, sequence
@@ -18,6 +18,8 @@ HELP = """Попробуйте сказать или написать
 • Открой Хром и вбей ютюб / Открой YouTube в Firefox
 • Найди в интернете новости Fedora / Найди на ютубе уроки Python
 • Проверь интернет / Узнай в интернете про Луну (Википедия)
+• Покажи приложения / Запусти Дискорд / Открой настройки (Linux)
+• Открой редактор и вставь Доброе утро / Найди в окне отчёт (Linux)
 • Пилот, найди договор / Пилот, вставь Доброе утро
 • Посмотри окно, что здесь открыто? / Вики Линукс
 • Найди файл отчёт
@@ -218,6 +220,8 @@ def route(text, history, model, weather, key, review, profile=None):
         return {"source": "Интернет", "text": web.connection()}
     if target := web.parse(said):
         return web.navigate(target)
+    if result := appmenu.handle(said, review, model, key):
+        return result
     if match := re.fullmatch(
         r"(?:вики|найди в википедии|узнай в интернете(?: про)?)[ ,:]+(.+)",
         command,
@@ -296,4 +300,4 @@ def reply(text, history, model, weather=None, *, key=None, review=None, profile=
     try:
         return route(text, history, model, weather, key, review, profile)
     except ValueError as exc:
-        return {"text": str(exc), "source": "Система"}
+        return {"text": str(exc), "source": "Система", "private": True}
