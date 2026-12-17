@@ -8,7 +8,7 @@ case "$model" in
     *) echo "Выберите qwen3:0.6b, qwen3:1.7b, qwen3:4b или qwen3:8b"; exit 1 ;;
 esac
 python3 -m venv .venv
-.venv/bin/python -m pip install 'vosk==0.3.45'
+.venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m jarvis.voice
 if ! command -v espeak-ng >/dev/null; then
     echo "Для озвучки ответов установите espeak-ng."

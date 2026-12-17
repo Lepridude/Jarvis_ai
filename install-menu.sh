@@ -23,7 +23,7 @@ Name[ru]=Джарвис
 Comment=Локальный голосовой помощник
 Exec="{path}"
 Icon={icon}
-Terminal=true
+Terminal=false
 Categories=Utility;Accessibility;
 """,encoding="utf-8")
 print("Установлен ярлык",target)

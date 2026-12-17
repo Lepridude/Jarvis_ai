@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -58,7 +59,13 @@ def recognize(pcm):
             if rec.AcceptWaveform(pcm[i : i + 8000]):
                 parts.append(json.loads(rec.Result())["text"])
         parts.append(json.loads(rec.FinalResult())["text"])
-        return " ".join(parts).strip()
+        text = " ".join(parts).strip()
+        # Vosk sometimes inflects the wake word even before a direct command.
+        return re.sub(
+            r"^помощника (?=который час|сколько времени|открой|напомни|посчитай|какая погода)",
+            "помощник ",
+            text,
+        )
 
 
 def speak(text):

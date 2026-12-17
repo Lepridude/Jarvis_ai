@@ -3,8 +3,9 @@
 import http.client
 import json
 import os
-from urllib.parse import urlencode
-from urllib.request import urlopen
+import threading
+
+from .weather import describe, forecast, resolve
 
 MODELS = ("qwen3:1.7b", "qwen3:0.6b", "qwen3:4b", "qwen3:8b")
 DEFAULT = os.getenv("JARVIS_MODEL", MODELS[0])
@@ -36,6 +37,29 @@ def ollama(path, data=None, timeout=2):
         return json.loads(response.read(2_000_000))
     finally:
         client.close()
+
+
+_download = threading.Lock()
+
+
+def download(model):
+    if model not in MODELS:
+        raise ValueError("Неизвестная модель.")
+    if not _download.acquire(blocking=False):
+        raise ValueError("Загрузка уже идёт.")
+    try:
+        try:
+            result = ollama(
+                "/api/pull", {"model": model, "stream": False}, timeout=3600
+            )
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            raise ValueError(
+                "Загрузка не удалась. Проверьте подключение к интернету, место на диске и запуск Ollama."
+            ) from exc
+        if not isinstance(result, dict) or result.get("status") != "success":
+            raise ValueError("Ollama не подтвердила загрузку.")
+    finally:
+        _download.release()
 
 
 def available():
@@ -95,37 +119,7 @@ def chat(text, history, model):
 
 
 def weather(city):
-    def fetch(host, path, **params):
-        with urlopen(
-            f"https://{host}.open-meteo.com/v1/{path}?{urlencode(params)}", timeout=8
-        ) as response:
-            return json.load(response)
-
     try:
-        geo = fetch("geocoding-api", "search", name=city[:100], count=1, language="ru")
-        if not geo.get("results"):
-            return (
-                "Город не найден. Попробуйте написать название в именительном падеже."
-            )
-        place = geo["results"][0]
-        wx = fetch(
-            "api",
-            "forecast",
-            latitude=place["latitude"],
-            longitude=place["longitude"],
-            current="temperature_2m,apparent_temperature,wind_speed_10m",
-            timezone="auto",
-        )["current"]
-        return (
-            f"{place['name']}, {wx['temperature_2m']} °C. По ощущениям {wx['apparent_temperature']} °C. "
-            f"Ветер {wx['wind_speed_10m']} км/ч. Данные Open-Meteo."
-        )
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        IndexError,
-        http.client.HTTPException,
-    ):
-        return "Сейчас нет связи с Open-Meteo."
+        return describe(forecast(resolve(city)))
+    except ValueError as exc:
+        return str(exc)

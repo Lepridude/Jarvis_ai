@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Jarvis AI
+Name[ru]=Джарвис
+Comment=Локальный голосовой помощник
+Exec=/usr/bin/jarvis-ai
+Icon=jarvis-ai
+Terminal=false
+Categories=Utility;Accessibility;

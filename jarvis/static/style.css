@@ -479,3 +479,125 @@ input[type="checkbox"] {
     animation: none !important;
   }
 }
+#chat,
+#weather {
+  border-radius: 24px;
+  padding: 9px 14px;
+  gap: 8px;
+  font-size: 14px;
+}
+#chat {
+  margin-left: auto;
+  margin-right: 8px;
+  background: #112732;
+  color: var(--cyan);
+  border: 1px solid #264958;
+}
+#chat[aria-pressed="true"] {
+  background: #42202c;
+  color: #ffafba;
+  border-color: #723646;
+}
+#summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 24vw;
+}
+#wxClose {
+  font-size: 25px;
+  padding: 0 8px;
+}
+#weatherPanel {
+  width: min(500px, 96%);
+  max-height: 92dvh;
+}
+#report {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+#place {
+  font-size: 22px;
+  margin: 0;
+}
+#geo,
+#stamp,
+#wxStatus {
+  font-size: 13px;
+  color: var(--muted);
+}
+#temperature {
+  color: var(--cyan);
+  font-size: 35px;
+  font-weight: 600;
+  letter-spacing: -1px;
+  margin-top: 8px;
+}
+#measurements {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 14px;
+}
+#measurements dt {
+  color: var(--muted);
+}
+#measurements dt:nth-of-type(even) {
+  padding-left: 12px;
+}
+#measurements dd {
+  margin: 0;
+  text-align: right;
+}
+#city {
+  flex: 1;
+  padding-left: 8px;
+}
+#lookup,
+#wxRefresh,
+#locate {
+  color: var(--cyan);
+  font-size: 14px;
+}
+#lookup {
+  background: #193040;
+}
+#locate {
+  margin-top: 8px;
+}
+#forgetPlace {
+  color: #ffb5ad;
+}
+#weatherPanel p {
+  margin: 8px 0;
+}
+#weatherPanel button:hover {
+  background: #20394b;
+}
+@media (max-width: 600px) {
+  #summary {
+    display: none;
+  }
+  #weather {
+    padding: 9px;
+  }
+  #chat {
+    font-size: 13px;
+    padding: 7px 10px;
+    margin-right: 0;
+  }
+  #measurements {
+    grid-template-columns: 1fr auto;
+  }
+  .tools {
+    gap: 4px;
+  }
+  #hint {
+    font-size: 11px;
+  }
+}
+#download {
+  color: var(--cyan);
+  background: #193040;
+}

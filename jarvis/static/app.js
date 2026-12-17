@@ -1,12 +1,17 @@
+import { setupWeather } from "./weather.js";
 import { NeuralOrb } from "./neuralOrb.js";
 import { OrbParams } from "./orbStates.js";
 
 const $ = (selector) => document.querySelector(selector);
-const dialog = $("dialog"),
+const dialog = $("#preferences"),
   mic = $("#mic"),
   wake = $("#wake"),
   models = $("#models");
 const history = [];
+const chat = $("#chat");
+let conversation = false,
+  generation = 0,
+  wasSpoken = false;
 let info,
   busy = false,
   spoken = false,
@@ -77,7 +82,10 @@ async function call(path, data = {}) {
     },
     body: pcm ? data : JSON.stringify(data),
   });
-  if (!response.ok) throw Error(path);
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw Error(problem.error || "Не удалось выполнить запрос.");
+  }
   return path === "/speak" ? response.blob() : response.json();
 }
 
@@ -100,10 +108,18 @@ function modelStatus() {
   $("#engine").textContent = installed
     ? models.value.toUpperCase() + " · ЛОКАЛЬНО"
     : "БАЗОВЫЕ КОМАНДЫ";
+  $("#download").hidden = installed;
+  const sizes = {
+    "qwen3:0.6b": "0,5",
+    "qwen3:1.7b": "1,4",
+    "qwen3:4b": "2,5",
+    "qwen3:8b": "5,2",
+  };
+  $("#download").textContent =
+    "Скачать " + models.value + " · " + sizes[models.value] + " ГБ";
   $("#install").textContent = installed
     ? "Модель установлена на этом компьютере."
-    : "Для диалога запустите Ollama и выполните в терминале ollama pull " +
-      models.value;
+    : "Для загрузки модели установите и запустите Ollama с ollama.com/download/linux.";
 }
 async function refresh() {
   try {
@@ -123,7 +139,7 @@ async function refresh() {
     );
     models.value = selected;
     modelStatus();
-    wake.disabled = !info.stt;
+    wake.disabled = !info.stt || conversation || busy;
     if (!info.stt)
       $("#voiceInfo").textContent =
         "Для голоса запустите ./setup.sh и перезапустите Джарвиса.";
@@ -139,6 +155,20 @@ async function refresh() {
   }
 }
 models.onchange = modelStatus;
+$("#download").onclick = async () => {
+  const controls = [models, $("#download"), $("#refresh")];
+  controls.forEach((el) => (el.disabled = true));
+  $("#install").textContent =
+    "Ollama загружает модель. Это может занять несколько минут…";
+  try {
+    await call("/download", { model: models.value });
+    await refresh();
+  } catch (error) {
+    $("#install").textContent = error.message;
+  } finally {
+    controls.forEach((el) => (el.disabled = false));
+  }
+};
 $("#refresh").onclick = refresh;
 $("#settings").onclick = () => dialog.showModal();
 $("#close").onclick = () => dialog.close();
@@ -149,20 +179,24 @@ $("#clear").onclick = () => {
 };
 $("#audio").onclick = () => {
   if (!info?.tts) return dialog.showModal();
-  spoken = !spoken;
+  audioEnabled(!spoken);
+};
+function audioEnabled(enabled) {
+  spoken = enabled;
   $("#audio").setAttribute("aria-pressed", spoken);
   $("#slash").setAttribute("visibility", spoken ? "hidden" : "visible");
   if (!spoken && playback) playback.pause();
-};
+}
 
 async function speak(text) {
   if (!spoken) return;
+  const session = generation;
   let url;
   try {
     url = URL.createObjectURL(
       await call("/speak", { text: text.slice(0, 1500) }),
     );
-    if (!spoken) return;
+    if (!spoken || session !== generation) return;
     state("speak");
     playback = new Audio(url);
     await new Promise((resolve, reject) => {
@@ -170,6 +204,7 @@ async function speak(text) {
       playback.onerror = reject;
       playback.play().catch(reject);
     });
+    if (capture) await new Promise((resolve) => setTimeout(resolve, 300));
   } catch {
     message(
       "Не удалось озвучить ответ. Проверьте eSpeak NG и разрешение браузера на звук.",
@@ -186,7 +221,9 @@ function working(value) {
     "#send,#clear,#help,[data-ask]",
   ))
     button.disabled = value;
-  mic.disabled = value && !capture;
+  mic.disabled = conversation || (value && !capture);
+  chat.disabled = !conversation && (value || !!capture);
+  wake.disabled = !info?.stt || conversation || value;
   if (!value) {
     state("idle");
     if (capture) arm();
@@ -194,7 +231,8 @@ function working(value) {
 }
 async function ask(text) {
   if (!text.trim() || busy || !info) return;
-  if (capture && !wake.checked) stop();
+  if (capture && !wake.checked && !conversation) stop();
+  const session = generation;
   working(true);
   state("normal");
   message(text);
@@ -209,7 +247,7 @@ async function ask(text) {
       );
       if (history.length > 6) history.splice(0, 2);
     }
-    await speak(result.text);
+    if (session === generation) await speak(result.text);
   } catch {
     message("Запрос не выполнен. Проверьте, запущен ли Джарвис.", "Система");
   } finally {
@@ -226,44 +264,61 @@ document
 $("#help").onclick = () => ask("Что ты умеешь?");
 
 function stop() {
+  generation++;
   if (capture) {
     capture.stream.getTracks().forEach((t) => t.stop());
     capture.context.close();
   }
   capture = null;
+  if (conversation) {
+    playback?.pause();
+    audioEnabled(wasSpoken);
+  }
+  conversation = false;
+  chat.setAttribute("aria-pressed", "false");
+  chat.querySelector("span").textContent = "Голосовой чат";
+  chat.title = "Начать разговор без обращения по имени";
+  chat.disabled = busy;
+  mic.disabled = busy;
+  wake.disabled = !info?.stt || busy;
   wake.checked = false;
   level = 0;
   mic.setAttribute("aria-pressed", "false");
   $("#hint").textContent = "Микрофон выключен";
   if (!busy) state("idle");
 }
+
 function arm() {
   Object.assign(capture, { blocks: [], quiet: 0, heard: false });
-  $("#hint").textContent = wake.checked
-    ? "Жду «Джарвис» или «Помощник»"
-    : "Говорите · нажмите для остановки";
+  $("#hint").textContent = conversation
+    ? "Чат включён · говорите без обращения"
+    : wake.checked
+      ? "Жду «Джарвис» или «Помощник»"
+      : "Говорите · нажмите для остановки";
   state(wake.checked ? "idle" : "listen");
 }
+
 async function transcribe() {
   if (!capture || busy) return;
   const active = capture;
   const handsFree = wake.checked;
+  const continuous = conversation || handsFree;
   const pcm = new Blob(active.blocks);
-  if (!handsFree) stop();
+  if (!continuous) stop();
   if (!pcm.size) return;
   working(true);
   state("easy");
   let text = "";
   try {
     const data = await call("/listen", pcm);
-    if (handsFree && active !== capture) return;
+    if (continuous && active !== capture) return;
     text = data.text;
     if (
       handsFree &&
       !/^(джарвис|джервис|джар вис|джарвиз|помощник)( |$)/i.test(text)
     )
       text = "";
-    if (!handsFree && !text)
+    if (!continuous && !text)
       message("Не расслышал. Попробуйте ещё раз.", "Джарвис");
   } catch {
     stop();
@@ -271,31 +326,59 @@ async function transcribe() {
   } finally {
     working(false);
   }
+  if (
+    conversation &&
+    /^(стоп чат|заверши разговор|закончи разговор|выключи голосовой чат)$/i.test(
+      text,
+    )
+  ) {
+    stop();
+    return;
+  }
   if (text) await ask(text);
 }
-async function listen() {
-  if (!info?.stt) return dialog.showModal();
+
+async function listen(talk = false) {
+  if (!info?.stt || (talk && !info?.tts)) {
+    if (!dialog.open) dialog.showModal();
+    return;
+  }
   if (capture && !busy) {
     arm();
     return;
   }
-  if (opening || busy || capture) {
-    wake.checked = !!capture;
-    return;
-  }
+  if (opening || busy || capture) return;
   opening = true;
+  const session = ++generation;
+  conversation = talk;
+  if (talk) {
+    wasSpoken = spoken;
+    audioEnabled(true);
+    chat.setAttribute("aria-pressed", "true");
+    chat.querySelector("span").textContent = "Завершить";
+    chat.title = "Завершить разговор и выключить микрофон";
+  }
+  wake.disabled = talk;
+  mic.disabled = talk;
+  chat.disabled = !talk;
+  $("#hint").textContent = "Подключаю микрофон…";
   let context, stream;
   try {
     context = new AudioContext({ sampleRate: 16000 });
     await context.resume();
     await context.audioWorklet.addModule("/pcm.js");
+    if (session !== generation) return;
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true },
     });
+    if (session !== generation) return;
     const node = new AudioWorkletNode(context, "pcm");
     context.createMediaStreamSource(stream).connect(node);
     node.connect(context.destination);
     capture = { context, stream, node };
+    stream.getAudioTracks()[0].onended = () => {
+      if (capture?.node === node) stop();
+    };
     arm();
     mic.setAttribute("aria-pressed", "true");
     node.port.onmessage = ({ data }) => {
@@ -311,29 +394,39 @@ async function listen() {
         c.heard = true;
         c.quiet = 0;
       } else c.quiet++;
-      if (wake.checked && !c.heard && c.blocks.length > 10) c.blocks.shift();
+      if ((wake.checked || conversation) && !c.heard && c.blocks.length > 10)
+        c.blocks.shift();
       if ((c.heard && c.quiet > 32) || c.blocks.length >= 900) transcribe();
     };
   } catch {
-    stream?.getTracks().forEach((t) => t.stop());
-    context?.close();
-    wake.checked = false;
-    $("#hint").textContent = "Проверьте доступ к микрофону";
-    $("#voiceInfo").textContent =
-      "Не удалось подключить микрофон. Проверьте разрешения браузера.";
+    if (session === generation) {
+      stop();
+      $("#hint").textContent = "Проверьте доступ к микрофону";
+    }
   } finally {
+    if (!capture || capture.context !== context) {
+      stream?.getTracks().forEach((t) => t.stop());
+      if (context && context.state !== "closed") context.close();
+    }
     opening = false;
   }
 }
+chat.onclick = () => (conversation ? stop() : listen(true));
 mic.onclick = () =>
   capture ? (wake.checked ? stop() : transcribe()) : listen();
 wake.onchange = () => (wake.checked ? listen() : stop());
 window.addEventListener("pagehide", stop);
 
+setupWeather(call);
 await refresh();
 let polling = false;
 setInterval(async () => {
-  if (polling || busy || (capture && !wake.checked)) return;
+  if (
+    polling ||
+    busy ||
+    (capture && (capture.heard || (!wake.checked && !conversation)))
+  )
+    return;
   polling = true;
   try {
     const events = await call("/events");

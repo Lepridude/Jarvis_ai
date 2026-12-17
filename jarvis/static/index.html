@@ -16,6 +16,17 @@
       </div>
       <div class="tools">
         <button
+          id="weather"
+          title="Погода и местоположение"
+          aria-label="Погода и местоположение"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M7 19a5 5 0 1 1 1-10 6 6 0 0 1 11 3 3.5 3.5 0 0 1 0 7Z" />
+            <path d="M4 5 3 4m6-1V1m-6 9H1" />
+          </svg>
+          <span id="summary">Погода</span>
+        </button>
+        <button
           id="audio"
           aria-label="Озвучивать ответы"
           aria-pressed="false"
@@ -52,6 +63,16 @@
         <div class="top">
           <strong>Диалог</strong
           ><button
+            id="chat"
+            aria-pressed="false"
+            title="Начать разговор без обращения по имени"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" />
+            </svg>
+            <span>Голосовой чат</span>
+          </button>
+          <button
             id="clear"
             title="Очистить диалог"
             aria-label="Очистить диалог"
@@ -122,7 +143,7 @@
         </footer>
       </section>
     </main>
-    <dialog>
+    <dialog id="preferences">
       <div class="top">
         <strong>Настройки</strong
         ><button id="close" aria-label="Закрыть">×</button>
@@ -130,6 +151,7 @@
       <label for="models">Модель Ollama</label>
       <select id="models"></select>
       <p id="install"></p>
+      <button id="download" hidden>Скачать модель</button>
       <button id="refresh">Обновить список моделей</button>
       <label class="check"
         ><input type="checkbox" id="light" />Экономить ресурсы (без
@@ -147,6 +169,47 @@
         Обработка речи и диалог выполняются на компьютере. Команды погоды и
         открытия браузера используют интернет.
       </p>
+    </dialog>
+    <dialog id="weatherPanel" aria-labelledby="wxTitle">
+      <div class="top">
+        <strong id="wxTitle">Погода и место</strong>
+        <button id="wxClose" aria-label="Закрыть панель погоды">×</button>
+      </div>
+      <section id="report" hidden>
+        <h2 id="place"></h2>
+        <div id="geo"></div>
+        <div id="temperature"></div>
+        <div id="sky"></div>
+        <dl id="measurements"></dl>
+        <p id="stamp"></p>
+        <button id="wxRefresh">Обновить погоду</button>
+      </section>
+      <p>
+        Введите город или определите точку один раз. В Open-Meteo уйдёт название
+        города или координаты с точностью до 0,01°. Погода обновляется каждые 30
+        минут до сброса или выхода из приложения.
+      </p>
+      <form id="cityForm">
+        <input
+          id="city"
+          placeholder="Например, Казань"
+          aria-label="Город"
+          required
+          maxlength="80"
+          autocomplete="off"
+        />
+        <button id="lookup">Найти</button>
+      </form>
+      <button id="locate">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="7" />
+          <circle cx="12" cy="12" r="2" />
+          <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+        </svg>
+        Определить моё место
+      </button>
+      <p id="wxStatus" role="status"></p>
+      <button id="forgetPlace" hidden>Сбросить место и погоду</button>
     </dialog>
   </body>
 </html>

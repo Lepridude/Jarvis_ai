@@ -9,6 +9,7 @@ from .calculator import calculate
 from .files import find_files
 from .linux import desktop, sequence
 from .safety import looks_secret
+from .weather import Weather
 
 HELP = """Попробуйте сказать или написать
 • Который час? / Какая сегодня дата? / Состояние системы
@@ -21,6 +22,7 @@ HELP = """Попробуйте сказать или написать
 • Запомни купить чай / что ты помнишь / забудь купить чай
 • Напомни через пять минут проверить чай / напомни в 18:30 о встрече
 • Мои напоминания / отмени напоминание 1
+• Какая сейчас погода? / Мои координаты (выберите место в разделе «Погода»)
 • Погода Москва (запрос к Open-Meteo)"""
 WAKE = re.compile(
     r"^(?:джарвис|джервис|джар вис|джарвиз|помощник|jarvis)\b[\s,!.?—-]*", re.IGNORECASE
@@ -69,7 +71,7 @@ def numbered(rows):
     return "\n".join(f"{i}. {item}" for i, item in enumerate(rows, 1))
 
 
-def instant(said):
+def instant(said, weather=None):
     text = WAKE.sub("", said.strip()).strip(" .,!?:")
     cmd = " ".join(text.lower().replace("ё", "е").split())
     now = datetime.now()
@@ -186,13 +188,15 @@ def instant(said):
                 "INSERT INTO reminders(due,text) VALUES (?,?)", (when.timestamp(), task)
             )
         return f"Напомню {when:%d.%m в %H:%M:%S} — {task}."
+    if answer := (weather or Weather()).answer(cmd):
+        return answer
     if m := re.fullmatch(r"погода (?:в )?([а-яa-z -]{2,80})", cmd):
         return brain.weather(m[1])
     return desktop(cmd)
 
 
-def reply(text, history, model):
-    result = instant(text)
+def reply(text, history, model, weather=None):
+    result = instant(text, weather)
     if result is not None:
         return {"text": result, "source": "Команда"}
     return {"text": brain.chat(WAKE.sub("", text), history, model), "source": model}

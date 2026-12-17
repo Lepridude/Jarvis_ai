@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import assistant, brain, storage, voice
+from .weather import Weather
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
@@ -28,6 +29,8 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.token = secrets.token_urlsafe(32)
+        self.entry = "/"
+        self.weather = Weather()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -53,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != self.server.host:
             return self.send({}, 403)
-        if self.path == "/":
+        if self.path == self.server.entry:
             return self.send(
                 INDEX.replace("__TOKEN__", self.server.token).encode(),
                 kind="text/html; charset=utf-8",
@@ -95,6 +98,17 @@ class Handler(BaseHTTPRequestHandler):
                         ),
                     }
                 )
+            if self.path == "/download":
+                try:
+                    brain.download(data.get("model"))
+                    return self.send({"done": True})
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 400)
+            if self.path == "/weather":
+                try:
+                    return self.send({"report": self.server.weather.update(data)})
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 400)
             if self.path == "/events":
                 return self.send(storage.pop_due())
             text = data.get("text")
@@ -107,7 +121,9 @@ class Handler(BaseHTTPRequestHandler):
                 history = data.get("history", [])
                 if model not in brain.MODELS or not isinstance(history, list):
                     return self.send({}, 400)
-                return self.send(assistant.reply(text.strip(), history, model))
+                return self.send(
+                    assistant.reply(text.strip(), history, model, self.server.weather)
+                )
             self.send({}, 404)
         except (ValueError, TypeError):
             self.send({}, 400)
@@ -121,6 +137,10 @@ def main():
     parser.add_argument(
         "--no-browser", action="store_true", help="не открывать браузер"
     )
+    parser.add_argument(
+        "--browser", action="store_true", help="открыть обычный браузер"
+    )
+    parser.add_argument("--desktop", action="store_true", help="открыть приложение Qt")
     parser.add_argument("--port", type=int, default=0, help="порт на 127.0.0.1")
     parser.add_argument("--ask", help="один запрос без интерфейса")
     args = parser.parse_args()
@@ -128,6 +148,14 @@ def main():
         print(assistant.reply(args.ask, [], brain.DEFAULT)["text"])
         return
     with Server(args.port) as server:
+        if not args.no_browser and not args.browser:
+            if importlib.util.find_spec("PySide6"):
+                from .desktop import run
+
+                server.entry = "/" + secrets.token_urlsafe(32)
+                return run(server, STATIC / "mark.svg")
+            if args.desktop:
+                parser.error("Выполните ./setup.sh для установки Qt.")
         url = "http://" + server.host
         print(f"Джарвис запущен — {url}\nДля выхода нажмите Ctrl+C.", flush=True)
         if not args.no_browser:
