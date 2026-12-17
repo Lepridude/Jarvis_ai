@@ -1,12 +1,28 @@
 """Desktop adapters for X11 and Wayland. Only fixed argv vectors are accepted."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 APPS = {
-    "калькулятор": ["gnome-calculator", "kcalc", "mate-calc", "galculator", "xcalc"],
-    "редактор": ["gnome-text-editor", "kate", "gedit", "mousepad", "xed", "pluma"],
+    "калькулятор": [
+        "gnome-calculator",
+        "kcalc",
+        "kalk",
+        "mate-calc",
+        "galculator",
+        "xcalc",
+    ],
+    "редактор": [
+        "gnome-text-editor",
+        "kate",
+        "kwrite",
+        "gedit",
+        "mousepad",
+        "xed",
+        "pluma",
+    ],
     "файлы": ["xdg-open"],
     "домашнюю папку": ["xdg-open"],
     "браузер": ["xdg-open"],
@@ -43,9 +59,14 @@ def desktop(command):
             name = command.split(" ", 1)[1]
             if name not in APPS:
                 return "Могу открыть калькулятор, редактор, файлы или браузер."
-            exe = next((app for app in APPS[name] if shutil.which(app)), None)
+            choices = APPS[name]
+            if "KDE" in os.getenv("XDG_CURRENT_DESKTOP", "").upper().split(":"):
+                choices = sorted(
+                    choices, key=lambda a: a not in ("kate", "kwrite", "kcalc", "kalk")
+                )
+            exe = next((app for app in choices if shutil.which(app)), None)
             if not exe:
-                return f"Нет подходящей программы. Установите {APPS[name][0]}."
+                return f"Нет подходящей программы. Установите {choices[0]}."
             args = [exe]
             if exe == "xdg-open":
                 args.append(
@@ -106,3 +127,40 @@ def sequence(request):
         if result != "Готово." and not result.startswith("Открываю"):
             break
     return "\n".join(answers)
+
+
+def wayland():
+    import sys
+
+    return sys.platform.startswith("linux") and bool(
+        os.getenv("XDG_SESSION_TYPE", "").lower() == "wayland"
+        or os.getenv("WAYLAND_DISPLAY")
+    )
+
+
+def distribution():
+    """Only show known names. Do not send raw os-release data to the UI."""
+    import platform
+
+    try:
+        info = platform.freedesktop_os_release()
+    except OSError:
+        return "Linux"
+    name = info.get("ID", "").lower()
+    if name == "fedora":
+        return {"silverblue": "Fedora Silverblue", "kinoite": "Fedora Kinoite"}.get(
+            info.get("VARIANT_ID"), "Fedora"
+        )
+    return {
+        "cachyos": "CachyOS",
+        "arch": "Arch Linux",
+        "endeavouros": "EndeavourOS",
+        "manjaro": "Manjaro",
+        "bazzite": "Bazzite",
+        "nobara": "Nobara",
+        "ubuntu": "Ubuntu",
+        "debian": "Debian",
+        "linuxmint": "Linux Mint",
+        "opensuse-tumbleweed": "openSUSE",
+        "opensuse-leap": "openSUSE",
+    }.get(name, "Linux")

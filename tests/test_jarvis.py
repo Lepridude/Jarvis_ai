@@ -85,6 +85,7 @@ class Commands(unittest.TestCase):
 
     @patch("jarvis.linux.subprocess.Popen")
     @patch("jarvis.linux.shutil.which", return_value="/bin/kcalc")
+    @patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "GNOME"})
     def test_app(self, which, popen):
         linux.desktop("открой калькулятор")
         self.assertEqual(popen.call_args.args[0], ["gnome-calculator"])

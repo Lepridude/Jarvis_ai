@@ -146,9 +146,18 @@ async function refresh() {
   try {
     info = await call("/status");
     $("#platform").textContent =
+      info.distribution?.toUpperCase() ||
       { darwin: "macOS", win32: "WINDOWS", linux: "LINUX" }[info.platform] ||
       "DESKTOP";
     $("#desktopHint").hidden = info.desktop;
+    if (info.wayland) {
+      $("#pilotGuide").textContent =
+        "Wayland · Проверьте текст и подтвердите копирование. Перейдите в нужное окно и нажмите Ctrl+V. Для поиска сначала нажмите Ctrl+F.";
+      $("#pilotMore").textContent =
+        "Для анализа сохраните снимок окна, скачайте qwen3-vl:2b и выберите файл. Вкладки и прокрутка управляются вручную.";
+      $('[data-task^="Пилот, вставь"]').textContent = "Скопировать текст";
+      $('[data-task^="Посмотри окно"]').textContent = "Выбрать снимок";
+    }
     const preferred = models.value || info.default;
     const selected = info.available.includes(preferred)
       ? preferred

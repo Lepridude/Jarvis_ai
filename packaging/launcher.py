@@ -111,11 +111,23 @@ def main():
     root = Path(__file__).resolve().parent
     os.chdir(root)
     target = runtime(root)
+    args = sys.argv[1:]
+    if not (3, 10) <= sys.version_info[:2] < (3, 15):
+        raise SystemExit("Для Jarvis AI требуется Python 3.10–3.14.")
+    if args == ["--setup"]:
+        if not (target / "ready").exists():
+            install(target, root, sys.stdout)
+        print("Джарвис готов. Запустите jarvis-ai.")
+        return
     if not (target / "ready").exists():
+        if not os.getenv("DISPLAY"):
+            raise SystemExit(
+                "Для первой установки без XWayland выполните jarvis-ai --setup"
+            )
         first_run(target, root)
     if (target / "ready").exists():
         python = str(target / "bin/python")
-        os.execv(python, [python, "-m", "jarvis", "--desktop"])
+        os.execv(python, [python, "-m", "jarvis", *(args or ["--desktop"])])
 
 
 if __name__ == "__main__":

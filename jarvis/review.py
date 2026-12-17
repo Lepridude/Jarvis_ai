@@ -9,19 +9,21 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QIODevice, QObject, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QVBoxLayout,
 )
 
-from . import pilot, windows
+from . import linux, pilot, windows
 
 
 def select(view, task, steps):
@@ -100,6 +102,10 @@ def capture(view, adapter, target):
         picture = view.screen().grabWindow(target.handle)
     if picture.isNull() or adapter.active() != target:
         raise ValueError("Не удалось получить снимок выбранного окна.")
+    return encode(picture)
+
+
+def encode(picture):
     if picture.width() > 960 or picture.height() > 720:
         picture = picture.scaled(
             960,
@@ -112,6 +118,70 @@ def capture(view, adapter, target):
     if not picture.save(buffer, "JPEG", 86):
         raise ValueError("Не удалось подготовить изображение.")
     return base64.b64encode(buffer.data().data()).decode("ascii")
+
+
+def manual(view, task, steps):
+    """Wayland keeps focus and screenshots under the user's control."""
+    if not steps:
+        path, _ = QFileDialog.getOpenFileName(
+            view,
+            "Выберите снимок для локальной Qwen3-VL",
+            "",
+            "Снимки экрана (*.png *.jpg *.jpeg *.webp)",
+        )
+        if not path:
+            raise ValueError("Выбор снимка отменён.")
+        reader = QImageReader(path)
+        size = reader.size()
+        if (
+            reader.format().data() not in (b"png", b"jpeg", b"webp")
+            or not size.isValid()
+            or size.width() * size.height() > 40_000_000
+        ):
+            raise ValueError("Выберите снимок PNG, JPEG или WebP до 40 мегапикселей.")
+        picture = QPixmap.fromImage(reader.read())
+        if picture.isNull():
+            raise ValueError("Не удалось прочитать снимок.")
+    elif len(steps) != 1 or steps[0][0] not in ("find", "paste"):
+        raise ValueError(
+            "В Wayland доступны «Пилот, составь», «вставь» и «найди» через буфер обмена. Вкладки и прокрутку переключайте вручную."
+        )
+
+    dialog = QMessageBox(view)
+    dialog.setWindowTitle("Джарвис · Wayland")
+    dialog.setTextFormat(Qt.TextFormat.PlainText)
+    cancel = dialog.addButton("Отмена", QMessageBox.ButtonRole.RejectRole)
+    dialog.setDefaultButton(cancel)
+    if steps:
+        action, text = steps[0]
+        shortcut = "Ctrl+F, затем Ctrl+V" if action == "find" else "Ctrl+V"
+        dialog.setText("Заменить содержимое буфера обмена?\n\n" + text)
+        dialog.setInformativeText("В нужном окне нажмите " + shortcut + ".")
+        label = "Скопировать"
+    else:
+        dialog.setIconPixmap(
+            picture.scaled(260, 200, Qt.AspectRatioMode.KeepAspectRatio)
+        )
+        dialog.setText("Передать выбранный снимок локальной Qwen3-VL?")
+        dialog.setInformativeText(task)
+        label = "Анализировать"
+    ok = dialog.addButton(label, QMessageBox.ButtonRole.AcceptRole)
+    ok.setAutoDefault(False)
+    QTimer.singleShot(90000, dialog, dialog.reject)
+    dialog.exec()
+    accepted = dialog.clickedButton() == ok
+    dialog.deleteLater()
+    if not accepted:
+        raise ValueError("Действие отменено.")
+    if not steps:
+        return encode(picture)
+    clipboard = QApplication.clipboard()
+    clipboard.setText(text)
+    if not clipboard.ownsClipboard():
+        raise ValueError(
+            "Wayland не разрешил копирование. Проверьте буфер обмена и повторите запрос."
+        )
+    return "Текст скопирован. Перейдите в нужное окно и нажмите " + shortcut + "."
 
 
 class Review(QObject):
@@ -140,6 +210,9 @@ class Review(QObject):
     def handle(self, job):
         try:
             steps = job["steps"]
+            if linux.wayland():
+                job["result"] = manual(self.view, job["task"], steps)
+                return
             adapter, target = select(self.view, job["task"], steps)
             if steps:
                 job["result"] = pilot.execute(

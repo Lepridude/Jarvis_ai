@@ -24,7 +24,7 @@ def shortcut(python):
                     "CFBundleName": "Jarvis AI",
                     "CFBundleIdentifier": "io.github.lepridude.jarvis",
                     "CFBundlePackageType": "APPL",
-                    "CFBundleVersion": "0.3.0",
+                    "CFBundleVersion": "0.4.0",
                     "NSMicrophoneUsageDescription": "Для голосового чата с Джарвисом",
                     "NSLocationUsageDescription": "Для погоды по запросу пользователя",
                 }

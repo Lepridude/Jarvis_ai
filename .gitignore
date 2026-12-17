@@ -5,3 +5,6 @@ __pycache__/
 *.sqlite*
 *.db
 .env
+/src/
+/pkg/
+/*.pkg.tar.*

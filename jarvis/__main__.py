@@ -11,7 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import assistant, brain, online, storage, voice
+from . import assistant, brain, linux, online, storage, voice
 from .platforms import has_voice
 from .weather import Weather
 
@@ -98,6 +98,10 @@ class Handler(BaseHTTPRequestHandler):
                         "models": brain.MODELS,
                         "desktop": self.server.review is not None,
                         "platform": sys.platform,
+                        "distribution": linux.distribution()
+                        if sys.platform.startswith("linux")
+                        else None,
+                        "wayland": linux.wayland(),
                         "default": brain.DEFAULT,
                         "available": brain.available(),
                         "tts": has_voice(),

@@ -1,6 +1,5 @@
 """Window identity, activation and fixed shortcuts for the interactive desktop."""
 
-import os
 import sys
 from dataclasses import dataclass
 
@@ -217,7 +216,9 @@ def adapter():
         return Win32()
     if sys.platform == "darwin":
         return Mac()
-    if os.getenv("XDG_SESSION_TYPE") == "wayland" or os.getenv("WAYLAND_DISPLAY"):
+    from .linux import wayland
+
+    if wayland():
         raise ValueError(
             "Wayland ограничивает управление окнами. Используйте сеанс X11."
         )

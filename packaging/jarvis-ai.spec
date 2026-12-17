@@ -1,0 +1,43 @@
+Name: jarvis-ai
+Version: 0.4.0
+Release: 1
+Summary: Russian desktop voice assistant with local and online chat
+License: Apache-2.0
+URL: https://github.com/Lepridude/Jarvis_ai
+Source0: %{name}-%{version}.tar.gz
+ExclusiveArch: x86_64
+Requires: python3.13 python3.13-tkinter python-pip-wheel ca-certificates
+Requires: espeak-ng xdg-utils playerctl fontconfig libatomic libdrm libxcb
+Requires: libX11-xcb libxkbcommon-x11 libXi libXfixes libxkbfile libXtst
+Requires: xcb-util-cursor xcb-util-wm xcb-util-keysyms xcb-util-image xcb-util-renderutil
+Requires: libXcomposite libXdamage libXrandr mesa-libgbm libglvnd-glx libglvnd-egl
+Requires: libwayland-client libwayland-cursor libwayland-egl nss alsa-lib pulseaudio-libs cups-libs
+Recommends: xorg-x11-server-Xwayland
+Recommends: geoclue2
+Recommends: wireplumber
+%global debug_package %{nil}
+%global __brp_python_bytecompile %{nil}
+
+%description
+Russian assistant for Fedora Workstation and KDE Plasma. Downloads Qt and
+the local Russian speech model into a per-user environment after confirmation.
+
+%prep
+%setup -q
+
+%build
+
+%install
+sh packaging/stage-linux.sh "%{buildroot}"
+sed -i '1c#!/usr/bin/python3.13' "%{buildroot}/usr/lib/jarvis-ai/launcher.py"
+
+%files
+/usr/lib/jarvis-ai
+/usr/bin/jarvis-ai
+/usr/share/applications/jarvis-ai.desktop
+/usr/share/icons/hicolor/scalable/apps/jarvis-ai.svg
+/usr/share/doc/jarvis-ai
+
+%changelog
+* Thu Dec 17 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.4.0-1
+- Initial Fedora package with a user-local Qt runtime and Wayland support

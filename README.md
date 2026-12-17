@@ -1,12 +1,44 @@
-# Jarvis AI · 0.3.0
+# Jarvis AI · 0.4.0
 
 Голосовой помощник от [Lepridude](https://github.com/Lepridude) для Linux, Windows и macOS. Можно спросить о содержимом окна, подготовить текст для письма и вставить его в выбранное приложение. Перед вводом Джарвис показывает план и ждёт подтверждения.
 
 ![Главное окно Джарвиса](docs/jarvis-linux.png)
 
-[Скачать пакет Debian / Ubuntu x86-64](https://github.com/Lepridude/Jarvis_ai/raw/refs/heads/main/dist/jarvis-ai-amd64.deb) · [SHA-256](dist/SHA256SUMS) · [Аудит и ограничения](docs/AUDIT.md)
+[Fedora RPM](https://github.com/Lepridude/Jarvis_ai/raw/refs/heads/main/dist/jarvis-ai-x86_64.rpm) · [CachyOS / Arch](https://github.com/Lepridude/Jarvis_ai/raw/refs/heads/main/dist/jarvis-ai-0.4.0-1-x86_64.pkg.tar.zst) · [Debian / Ubuntu](https://github.com/Lepridude/Jarvis_ai/raw/refs/heads/main/dist/jarvis-ai-amd64.deb) · [SHA-256](dist/SHA256SUMS) · [Аудит](docs/AUDIT.md)
 
 ## Установка
+
+### Fedora Linux · основная платформа
+
+Для обычной Fedora Workstation или KDE Plasma на x86-64 выполните в терминале
+
+```bash
+curl -fL https://github.com/Lepridude/Jarvis_ai/raw/refs/heads/main/dist/jarvis-ai-x86_64.rpm -o jarvis-ai.rpm &&
+sudo dnf install ./jarvis-ai.rpm &&
+jarvis-ai --setup && jarvis-ai
+```
+
+Команда `--setup` скачивает Qt, Vosk и русскую модель распознавания в личную папку. Нужен интернет и примерно 1 ГБ свободного места без учёта моделей Ollama. Только установку RPM выполняйте через sudo. Для последующих запусков используйте меню приложений или `jarvis-ai`. Пакет использует Python 3.13 из репозиториев Fedora. Проверено на Fedora 44. Для атомарных вариантов Silverblue и Kinoite команда DNF не подходит.
+
+### CachyOS, Arch Linux и EndeavourOS · x86-64
+
+На обновлённой системе с Python 3.11–3.14 выполните
+
+```bash
+curl -fL https://github.com/Lepridude/Jarvis_ai/raw/refs/heads/main/dist/jarvis-ai-0.4.0-1-x86_64.pkg.tar.zst -o jarvis-ai-0.4.0-1-x86_64.pkg.tar.zst &&
+sudo pacman -U ./jarvis-ai-0.4.0-1-x86_64.pkg.tar.zst &&
+jarvis-ai --setup && jarvis-ai
+```
+
+Проверено на Arch Linux с Python 3.14. На CachyOS и EndeavourOS используется тот же пакет. При смене основной версии Python запустите `jarvis-ai --setup` повторно. Локальные пакеты не подписаны, контрольные суммы опубликованы в [dist/SHA256SUMS](dist/SHA256SUMS).
+
+### Wayland и X11
+
+В Wayland запустите «Пилот, составь короткое приветствие», подтвердите копирование и нажмите Ctrl+V в нужном поле. Для «Пилот, найди договор» сначала нажмите Ctrl+F. Для команды «Посмотри окно» сохраните снимок через системный инструмент, выберите файл PNG, JPEG или WebP и подтвердите анализ локальной моделью. Снимок останется там, где вы его сохранили. Приложение не имитирует ввод в чужие окна Wayland. Для автоматической вставки, прокрутки и смены вкладок в Linux нужен сеанс X11 с XTEST.
+
+В Plasma приоритет у Kate, KWrite и KCalc, в GNOME — у Text Editor и Calculator. Русская озвучка использует eSpeak NG. Для регулировки громкости нужен WirePlumber или pactl. Для диагностики выполните `jarvis-ai --ask "21*2"`. Для удаления приложения используйте `sudo dnf remove jarvis-ai` или `sudo pacman -R jarvis-ai`. Пользовательские данные сохранятся.
+
+### Другие системы
 
 **Ubuntu 22.04+ и Debian 12+ на x86-64**. В терминале выполните
 
@@ -33,7 +65,7 @@ git clone https://github.com/Lepridude/Jarvis_ai.git && python3 Jarvis_ai/instal
 
 Ярлык создаётся в `~/Applications/Jarvis AI.app`. Для управления разрешите универсальный доступ, для анализа окна — запись экрана. В зависимости от запуска система может запросить разрешения для Python или терминала. На macOS можно выбрать переднее видимое окно каждого приложения.
 
-**Другие дистрибутивы Linux**. Нужны Git, Python 3.11–3.14 с venv, библиотеки графического окружения Qt, eSpeak NG и xdg-utils. Для звука установите wpctl или pactl, для проигрывателя — playerctl. Выполните ту же команду, что и на macOS. Для управления окнами используйте X11. Wayland поддерживает чат и обычные команды, но ограничивает доступ к другим окнам.
+**Другие дистрибутивы Linux**. Нужны Git, Python 3.11–3.14 с venv, библиотеки графического окружения Qt, eSpeak NG и xdg-utils. Для звука установите wpctl или pactl, для проигрывателя — playerctl. Выполните ту же команду, что и на macOS. Для Wayland действует режим ручной вставки, описанный выше.
 
 Запускайте `install.py` от обычного пользователя. Скрипт создаёт `.venv`, загружает зависимости и русскую модель Vosk, проверяет SHA-256, создаёт ярлык и запускает приложение. Не перемещайте каталог проекта после установки. Для обновления из исходников выполните `git pull --ff-only` в папке проекта и повторно запустите `install.py`. Для Windows и macOS распространяется исходный код с установщиком, подписанных пакетов нет.
 
@@ -48,6 +80,8 @@ git clone https://github.com/Lepridude/Jarvis_ai.git && python3 Jarvis_ai/instal
 Используется только маршрут [openrouter/free](https://openrouter.ai/openrouter/free). Доступность, лимиты и выбор бесплатных моделей определяет сервис. Платного резервного маршрута нет. Переключение между онлайн- и локальным режимами очищает контекст для модели. Ключ вводится в настройках, хранится в памяти окна и сбрасывается при выходе из онлайн-режима. Не вставляйте секреты в чат.
 
 ## Пилот и анализ окна
+
+Следующие шаги с выбором окна относятся к X11, Windows и macOS. Для Fedora и CachyOS с Wayland используйте [режим ручной вставки](#wayland-и-x11).
 
 1. Откройте нужное приложение и поставьте курсор в поле ввода.
 2. Нажмите **Пилот** или скажите «Пилот, составь короткое приветствие для коллег». Для дословной вставки используйте «Пилот, вставь Доброе утро».
@@ -120,7 +154,7 @@ git clone https://github.com/Lepridude/Jarvis_ai.git && python3 Jarvis_ai/instal
 
 ## Разработка и лицензия
 
-Пакет собирается из исходников командой `./packaging/build-deb.sh` при наличии dpkg-deb. Из корня репозитория выполните `sha256sum -c dist/SHA256SUMS` для проверки контрольной суммы до пересборки.
+Для сборки RPM установите rpm-build, tar, gzip и Python 3, затем выполните `./packaging/build-rpm.sh`. В Arch Linux установите base-devel и выполните `makepkg -si` в корне проекта. Debian-пакет собирается командой `./packaging/build-deb.sh` при наличии dpkg-deb. Из корня репозитория выполните `sha256sum -c dist/SHA256SUMS` для проверки контрольной суммы до пересборки.
 
 Проверка без загрузки нейросетей — `python3 -m unittest discover -s tests -v`. Интерфейс поставляется в готовых модулях JavaScript. Node.js для запуска не требуется.
 

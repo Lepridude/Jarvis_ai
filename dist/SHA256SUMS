@@ -1,1 +1,3 @@
-1598e99f7f2f22a42bdf1c33bacd7ca4f3867d91cb315609d25068aa300456e7  dist/jarvis-ai-amd64.deb
+b182dec4b171475dead2f242bcd09f235440bc8da8d21b74b10691c95db3ead6  dist/jarvis-ai-amd64.deb
+9a5c13fcfce58a20f329bf30fa0c14cba1ce048ffb30c229568ae1a4df12e59d  dist/jarvis-ai-x86_64.rpm
+24d3d010477c180561333e3bdea6a404f14d5c3766eda92747008d5ddc0a7b28  dist/jarvis-ai-0.4.0-1-x86_64.pkg.tar.zst
