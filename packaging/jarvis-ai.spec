@@ -1,5 +1,5 @@
 Name: jarvis-ai
-Version: 0.4.0
+Version: 0.5.0
 Release: 1
 Summary: Russian desktop voice assistant with local and online chat
 License: Apache-2.0
@@ -39,5 +39,8 @@ sed -i '1c#!/usr/bin/python3.13' "%{buildroot}/usr/lib/jarvis-ai/launcher.py"
 /usr/share/doc/jarvis-ai
 
 %changelog
+* Thu Dec 17 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.5.0-1
+- Add Russian neural speech and Ollama connection diagnostics
+
 * Thu Dec 17 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.4.0-1
 - Initial Fedora package with a user-local Qt runtime and Wayland support

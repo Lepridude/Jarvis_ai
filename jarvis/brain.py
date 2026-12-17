@@ -3,7 +3,10 @@
 import http.client
 import json
 import os
+import re
+import sys
 import threading
+from urllib.parse import urlsplit
 
 from . import online
 from .weather import describe, forecast, resolve
@@ -11,8 +14,6 @@ from .weather import describe, forecast, resolve
 VISION = "qwen3-vl:2b"
 MODELS = ("qwen3:1.7b", "qwen3:0.6b", "qwen3:4b", "qwen3:8b", VISION)
 DEFAULT = os.getenv("JARVIS_MODEL", MODELS[0])
-if DEFAULT not in MODELS:
-    DEFAULT = MODELS[0]
 SYSTEM = (
     "Ты Джарвис, персональный помощник для компьютера. Отвечай по-русски, кратко и точно. "
     "У тебя нет доступа к компьютеру, интернету и приложениям. "
@@ -20,9 +21,56 @@ SYSTEM = (
 )
 
 
-def ollama(path, data=None, timeout=2):
-    # Direct loopback, no proxies, redirects, API keys or cloud model IDs.
-    client = http.client.HTTPConnection("127.0.0.1", 11434, timeout=timeout)
+def local_name(name):
+    if not isinstance(name, str) or not re.fullmatch(
+        r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}", name
+    ):
+        return False
+    return (
+        name != online.ROUTER
+        and ".." not in name
+        and "cloud" not in name.lower()
+        and not name.endswith("/")
+    )
+
+
+if not local_name(DEFAULT):
+    DEFAULT = MODELS[0]
+
+
+def endpoint():
+    raw = (
+        os.getenv("JARVIS_OLLAMA_HOST") or os.getenv("OLLAMA_HOST") or "127.0.0.1:11434"
+    ).strip()
+    url = urlsplit(raw if "://" in raw else "http://" + raw)
+    host = {
+        "localhost": "localhost",
+        "127.0.0.1": "127.0.0.1",
+        "0.0.0.0": "127.0.0.1",
+        "::1": "::1",
+        "::": "::1",
+    }.get(url.hostname)
+    if (
+        not host
+        or url.scheme != "http"
+        or url.username is not None
+        or url.path not in ("", "/")
+        or url.query
+        or url.fragment
+        or url.port == 0
+    ):
+        raise ValueError("Разрешена только локальная Ollama по HTTP.")
+    return host, url.port or 11434
+
+
+class OllamaHTTPError(OSError):
+    pass
+
+
+def ollama(path, data=None, timeout=5):
+    # Never use proxies, redirects or a remote host to send conversations.
+    host, port = endpoint()
+    client = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
         if data is None:
             client.request("GET", path)
@@ -35,7 +83,7 @@ def ollama(path, data=None, timeout=2):
             )
         response = client.getresponse()
         if response.status != 200:
-            raise OSError(response.status)
+            raise OllamaHTTPError(response.status)
         return json.loads(response.read(2_000_000))
     finally:
         client.close()
@@ -64,21 +112,69 @@ def download(model):
         _download.release()
 
 
-def available():
+def probe():
     try:
-        found = [
-            m["name"] for m in ollama("/api/tags")["models"] if not m.get("remote_host")
-        ]
-        return [name for name in MODELS if name in found]
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        AttributeError,
-        http.client.HTTPException,
-    ):
-        return []
+        host, port = endpoint()
+    except ValueError:
+        return {
+            "available": [],
+            "connected": False,
+            "address": "",
+            "detail": "Проверьте OLLAMA_HOST. Нужен локальный HTTP-адрес, например 127.0.0.1:11434.",
+        }
+    address = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    result = {"available": [], "connected": False, "address": address}
+    try:
+        rows = ollama("/api/tags")["models"]
+        if not isinstance(rows, list):
+            raise TypeError
+        found = set()
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or row.get("remote_host")
+                or row.get("remote_model")
+            ):
+                continue
+            name = row.get("name") or row.get("model")
+            caps = row.get("capabilities")
+            if not local_name(name) or (caps and "completion" not in caps):
+                continue
+            if re.search(
+                r"(^|[/:_-])(embed(ding|dings)?|rerank(er)?)([/:_.-]|$)", name.lower()
+            ):
+                continue
+            found.add(name)
+        result["connected"] = True
+        result["available"] = [m for m in MODELS if m in found] + sorted(
+            found - set(MODELS)
+        )
+        if found:
+            detail = f"Ollama на связи · {address}"
+        elif rows:
+            detail = "Ollama работает. Видны только облачные модели или модели без чата. Скачайте локальную модель для диалога."
+        else:
+            detail = "Ollama работает, но список моделей пуст. Скачайте модель в настройках или выполните ollama pull qwen3:1.7b."
+    except TimeoutError:
+        detail = f"Ollama на {address} не ответила за 5 секунд. Повторите проверку, когда завершится загрузка."
+    except OllamaHTTPError as exc:
+        detail = f"Ошибка HTTP {exc.args[0]} при запросе списка моделей на {address}. Проверьте адрес Ollama."
+    except (OSError, http.client.HTTPException):
+        tip = (
+            "Проверьте systemctl status ollama и ollama list."
+            if sys.platform.startswith("linux")
+            else "Проверьте запуск Ollama и команду ollama list."
+        )
+        detail = f"Нет соединения с Ollama на {address}. {tip}"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        detail = (
+            f"На {address} получен неверный ответ /api/tags. Проверьте порт Ollama."
+        )
+    return {**result, "detail": detail}
+
+
+def available():
+    return probe()["available"]
 
 
 def chat(
@@ -92,14 +188,17 @@ def chat(
     image=None,
     strict=False,
 ):
-    if model not in (*MODELS, online.ROUTER):
-        raise ValueError("Неизвестная модель")
-    if model != online.ROUTER and model not in available():
-        if strict:
-            raise ValueError(
-                "Для этой задачи выберите установленную модель или OpenRouter Free."
-            )
-        return f"Для диалога запустите Ollama и выполните в терминале ollama pull {model}. Команды работают и без модели."
+    if model != online.ROUTER:
+        if not local_name(model):
+            raise ValueError("Неизвестная модель")
+        status = probe()
+        if model not in status["available"]:
+            reason = status["detail"]
+            if status["available"]:
+                reason = f"Ollama работает. Модель {model} отсутствует. Выберите установленную модель в настройках или выполните ollama pull {model}."
+            if strict:
+                raise ValueError(reason)
+            return reason
     messages = [{"role": "system", "content": system}]
     for item in history[-6:]:
         if (
@@ -121,7 +220,11 @@ def chat(
             {
                 "model": model,
                 "messages": messages,
-                "think": False,
+                **(
+                    {"think": False}
+                    if model.startswith(("qwen3:", "qwen3-vl:"))
+                    else {}
+                ),
                 **({"format": "json"} if structured else {}),
                 "stream": False,
                 "options": {"num_ctx": 4096, "num_predict": 640},
@@ -132,6 +235,15 @@ def chat(
         if strict and not answer:
             raise ValueError("Пустой ответ.")
         return answer or "Модель не вернула текст. Попробуйте переформулировать вопрос."
+    except OllamaHTTPError as exc:
+        reason = {
+            404: "Ollama не нашла модель. Обновите список в настройках.",
+            400: "Модель отклонила запрос. Выберите другую модель для диалога.",
+            500: "Ollama не смогла запустить модель. Проверьте память и журнал службы.",
+        }.get(exc.args[0], f"Ollama вернула ошибку HTTP {exc.args[0]}.")
+        if strict:
+            raise ValueError(reason) from None
+        return reason
     except (
         ValueError,
         KeyError,

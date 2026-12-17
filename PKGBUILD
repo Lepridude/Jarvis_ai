@@ -1,6 +1,6 @@
 # Run makepkg -si in the project root to build the checked-out sources.
 pkgname=jarvis-ai
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc='Русскоязычный голосовой помощник для CachyOS и Arch Linux'
 arch=('x86_64')

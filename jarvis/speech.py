@@ -1,0 +1,210 @@
+"""Offline neural speech for Linux. Piper is invoked as a separate CLI."""
+
+import hashlib
+import http.client
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+from urllib.parse import urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, build_opener
+
+from . import platforms, storage
+
+REVISION = "890beba2eedb4aa016bdea94cd4f8b0b47dfd359"
+VOICES = {
+    "dmitri": (
+        "Дмитрий",
+        "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a",
+        "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09",
+    ),
+    "denis": (
+        "Денис",
+        "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+        "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb",
+    ),
+}
+SPEED = {"normal": "1.03", "slow": "1.14", "fast": "0.92"}
+_lock = threading.Lock()
+_play = threading.Lock()
+
+
+def supported():
+    return (
+        sys.platform.startswith("linux")
+        and importlib.util.find_spec("piper") is not None
+    )
+
+
+def folder():
+    return storage.data_dir() / "voices" / REVISION
+
+
+def model(name):
+    if not isinstance(name, str) or name not in VOICES:
+        raise ValueError("Неизвестный голос.")
+    return folder() / f"ru_RU-{name}-medium.onnx"
+
+
+def installed(name):
+    path = model(name)
+    return path.is_file() and path.with_suffix(".onnx.json").is_file()
+
+
+def preferences():
+    try:
+        data = json.loads(
+            (storage.data_dir() / "speech.json").read_text(encoding="utf-8")
+        )
+        if data["voice"] in (*VOICES, "system") and data["speed"] in SPEED:
+            return data["voice"], data["speed"]
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return "dmitri", "normal"
+
+
+def status():
+    name, speed = preferences()
+    ready = [key for key in VOICES if installed(key)] if supported() else []
+    return {
+        "voice": name,
+        "speed": speed,
+        "installed": ready,
+        "supported": supported(),
+        "system": platforms.has_voice(),
+    }
+
+
+class VoiceRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        address = urlsplit(urljoin(req.full_url, newurl))
+        host = address.hostname or ""
+        if (
+            address.scheme != "https"
+            or address.username is not None
+            or address.port not in (None, 443)
+            or not (
+                host == "huggingface.co" or host.endswith((".hf.co", ".huggingface.co"))
+            )
+        ):
+            raise ValueError("Неизвестный источник модели голоса.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def install(name):
+    path = model(name)
+    if not supported():
+        raise ValueError("Piper не установлен. Повторите установку Jarvis AI.")
+    with _lock:
+        if installed(name):
+            return
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        base = f"https://huggingface.co/rhasspy/piper-voices/resolve/{REVISION}/ru/ru_RU/{name}/medium/"
+        with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+            for suffix, digest, limit in [
+                (".json", VOICES[name][2], 100_000),
+                ("", VOICES[name][1], 75_000_000),
+            ]:
+                dest = path.name + suffix
+                checksum = hashlib.sha256()
+                with (
+                    build_opener(VoiceRedirect).open(base + dest, timeout=90) as res,
+                    open(os.path.join(temp, dest), "wb") as out,
+                ):
+                    while block := res.read(262144):
+                        limit -= len(block)
+                        if limit < 0:
+                            raise ValueError("Размер модели превышает ожидаемый.")
+                        checksum.update(block)
+                        out.write(block)
+                if checksum.hexdigest() != digest:
+                    raise ValueError("Не совпала контрольная сумма голоса.")
+            for suffix in (".json", ""):
+                os.replace(
+                    os.path.join(temp, path.name + suffix),
+                    path.parent / (path.name + suffix),
+                )
+
+
+def configure(name, speed):
+    if (
+        not isinstance(name, str)
+        or name not in (*VOICES, "system")
+        or not isinstance(speed, str)
+        or speed not in SPEED
+    ):
+        raise ValueError("Проверьте голос и темп.")
+    if name != "system":
+        try:
+            install(name)
+        except (OSError, http.client.HTTPException) as exc:
+            raise ValueError(
+                "Не удалось скачать голос с Hugging Face. Проверьте сеть и повторите."
+            ) from exc
+    root = storage.data_dir()
+    root.mkdir(exist_ok=True, parents=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        path = os.path.join(tmp, "speech.json")
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump({"voice": name, "speed": speed}, file)
+        os.replace(path, root / "speech.json")
+
+
+def spoken(text):
+    text = re.sub(r"```.*?```", " Код приведён в чате. ", text, flags=re.DOTALL)
+    text = re.sub(r"https?://\S+", " ссылка в чате ", text)
+    text = re.sub(r"\bOllama\b", "Оллама", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bJarvis\b", "Джарвис", text, flags=re.IGNORECASE)
+    text = text.replace("°C", " градусов Цельсия").replace("м/с", " метров в секунду")
+    text = re.sub(r"[`*#_•]+", " ", text)
+    return " ".join(text.split())[:1500]
+
+
+def render(text):
+    name, speed = preferences()
+    if name == "system" or not supported() or not installed(name):
+        return platforms.synthesize(text)
+    with _play:
+        audio = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "piper",
+                "-m",
+                str(model(name)),
+                "--length-scale",
+                SPEED[speed],
+                "--sentence-silence",
+                "0.20",
+                "--noise-scale",
+                "0.45",
+                "--noise-w-scale",
+                "0.32",
+                "-f",
+                "-",
+            ],
+            input=spoken(text).encode("utf-8"),
+            capture_output=True,
+            check=True,
+            timeout=100,
+            env={**os.environ, "PYTHONUTF8": "1"},
+        ).stdout
+    if not audio.startswith(b"RIFF") or len(audio) <= 44:
+        raise ValueError("Piper не вернул звук.")
+    return audio
+
+
+if __name__ == "__main__" and supported():
+    chosen, _ = preferences()
+    if chosen != "system":
+        try:
+            install(chosen)
+            print("Локальная озвучка готова.", VOICES[chosen][0])
+        except (OSError, ValueError, http.client.HTTPException):
+            print(
+                "Не удалось скачать нейроголос. Доступен eSpeak NG. Повторите загрузку в настройках."
+            )

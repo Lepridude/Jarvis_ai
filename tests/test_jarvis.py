@@ -117,7 +117,7 @@ class Commands(unittest.TestCase):
     def test_offline(self, ollama):
         assistant.reply("время", [], brain.DEFAULT)
         ollama.assert_not_called()
-        self.assertIn("ollama pull", brain.chat("тест", [], brain.DEFAULT))
+        self.assertIn("Нет соединения", brain.chat("тест", [], brain.DEFAULT))
 
     @patch("jarvis.linux.subprocess.Popen")
     @patch("jarvis.brain.ollama")

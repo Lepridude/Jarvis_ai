@@ -205,7 +205,10 @@ def route(text, history, model, weather, key, review):
     ):
         if review is None:
             raise ValueError("Анализ окна доступен в приложении Qt.")
-        if brain.VISION not in brain.available():
+        status = brain.probe()
+        if not status["connected"]:
+            raise ValueError(status["detail"])
+        if brain.VISION not in status["available"]:
             raise ValueError(
                 "Скачайте qwen3-vl:2b в настройках Ollama. Снимки обрабатываются только локально."
             )
@@ -234,7 +237,7 @@ def route(text, history, model, weather, key, review):
     if result is not None:
         return {"text": result, "source": "Команда"}
     return {
-        "text": brain.chat(said, history, model, key),
+        "text": brain.chat(said, history, model, key, strict=True),
         "source": model,
         "conversation": True,
     }

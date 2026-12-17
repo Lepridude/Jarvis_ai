@@ -10,6 +10,7 @@ esac
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m jarvis.voice
+.venv/bin/python -m jarvis.speech
 if ! command -v espeak-ng >/dev/null; then
     echo "Для озвучки ответов установите espeak-ng."
 fi

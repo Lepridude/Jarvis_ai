@@ -11,7 +11,6 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from .online import trusted
-from .platforms import synthesize
 from .storage import data_dir
 
 NAME = "vosk-model-small-ru-0.22"
@@ -66,10 +65,6 @@ def recognize(pcm):
             "помощник ",
             text,
         )
-
-
-def speak(text):
-    return synthesize(text)
 
 
 if __name__ == "__main__":

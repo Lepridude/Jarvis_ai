@@ -24,7 +24,7 @@ def shortcut(python):
                     "CFBundleName": "Jarvis AI",
                     "CFBundleIdentifier": "io.github.lepridude.jarvis",
                     "CFBundlePackageType": "APPL",
-                    "CFBundleVersion": "0.4.0",
+                    "CFBundleVersion": "0.5.0",
                     "NSMicrophoneUsageDescription": "Для голосового чата с Джарвисом",
                     "NSLocationUsageDescription": "Для погоды по запросу пользователя",
                 }
@@ -77,6 +77,7 @@ def main():
         [str(python), "-m", "pip", "install", "-r", "requirements.txt"], check=True
     )
     subprocess.run([str(python), "-m", "jarvis.voice"], check=True)
+    subprocess.run([str(python), "-m", "jarvis.speech"], check=True)
     shortcut(python)
     if sys.platform.startswith("linux") and not shutil.which("espeak-ng"):
         print("Для озвучки установите espeak-ng.")

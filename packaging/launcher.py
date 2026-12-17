@@ -37,6 +37,7 @@ def install(target, root, log):
     )
     run(python, "-c", "import jarvis.desktop")
     run(python, "-m", "jarvis.voice")
+    run(python, "-m", "jarvis.speech")
     (target / "ready").touch()
 
 
@@ -57,7 +58,7 @@ def first_run(target, root):
         box,
         wraplength=390,
         justify="left",
-        text="Для окна и голосового чата нужно скачать Qt и Vosk из PyPI и русскую модель с alphacephei.com (около 320 МБ). Файлы установятся в личную папку. Ollama устанавливается отдельно.",
+        text="Для окна и голосового чата нужно скачать Qt, Vosk и Piper из PyPI, модели речи с alphacephei.com и Hugging Face (около 450 МБ). Файлы установятся в личную папку. Ollama устанавливается отдельно.",
     )
     label.pack(pady=18)
     progress = ttk.Progressbar(box, mode="indeterminate", length=390)

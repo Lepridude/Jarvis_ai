@@ -11,8 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import assistant, brain, linux, online, storage, voice
-from .platforms import has_voice
+from . import assistant, brain, linux, online, speech, storage, voice
 from .weather import Weather
 
 STATIC = Path(__file__).with_name("static")
@@ -92,10 +91,21 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(raw)
             if not isinstance(data, dict):
                 return self.send({}, 400)
+            if self.path == "/speech":
+                try:
+                    speech.configure(data.get("voice"), data.get("speed"))
+                    return self.send(speech.status())
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 400)
             if self.path == "/status":
+                status = brain.probe()
+                sound = speech.status()
                 return self.send(
                     {
-                        "models": brain.MODELS,
+                        "models": list(
+                            dict.fromkeys([*brain.MODELS, *status["available"]])
+                        ),
+                        "ollama": status,
                         "desktop": self.server.review is not None,
                         "platform": sys.platform,
                         "distribution": linux.distribution()
@@ -103,8 +113,9 @@ class Handler(BaseHTTPRequestHandler):
                         else None,
                         "wayland": linux.wayland(),
                         "default": brain.DEFAULT,
-                        "available": brain.available(),
-                        "tts": has_voice(),
+                        "available": status["available"],
+                        "tts": sound["system"] or sound["voice"] in sound["installed"],
+                        "speech": sound,
                         "stt": bool(
                             importlib.util.find_spec("vosk")
                             and (
@@ -130,13 +141,13 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(text, str) or not text.strip() or len(text) > 4000:
                 return self.send({}, 400)
             if self.path == "/speak":
-                return self.send(voice.speak(text), kind="audio/wav")
+                return self.send(speech.render(text), kind="audio/wav")
             if self.path == "/ask":
                 model = data.get("model", brain.DEFAULT)
                 history = data.get("history", [])
-                if model not in (*brain.MODELS, online.ROUTER) or not isinstance(
-                    history, list
-                ):
+                if (
+                    model != online.ROUTER and not brain.local_name(model)
+                ) or not isinstance(history, list):
                     return self.send({}, 400)
                 return self.send(
                     assistant.reply(
@@ -167,9 +178,28 @@ def main():
     parser.add_argument("--desktop", action="store_true", help="открыть приложение Qt")
     parser.add_argument("--port", type=int, default=0, help="порт на 127.0.0.1")
     parser.add_argument("--ask", help="один запрос без интерфейса")
+    parser.add_argument(
+        "--diagnose", action="store_true", help="проверить Ollama и озвучку"
+    )
     args = parser.parse_args()
+    if args.diagnose:
+        status = brain.probe()
+        sound = speech.status()
+        print(status["detail"])
+        print("Локальные модели —", ", ".join(status["available"]) or "нет")
+        print(
+            "Нейроголоса —",
+            ", ".join(speech.VOICES[key][0] for key in sound["installed"]) or "нет",
+        )
+        return
     if args.ask:
-        print(assistant.reply(args.ask, [], brain.DEFAULT)["text"])
+        available = brain.available()
+        model = (
+            brain.DEFAULT
+            if brain.DEFAULT in available or not available
+            else available[0]
+        )
+        print(assistant.reply(args.ask, [], model)["text"])
         return
     with Server(args.port) as server:
         if not args.no_browser and not args.browser:

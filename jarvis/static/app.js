@@ -128,7 +128,7 @@ function modelStatus() {
     ? models.value.toUpperCase() + " · ЛОКАЛЬНО"
     : "БАЗОВЫЕ КОМАНДЫ";
   if (cloud()) $("#engine").textContent = "ОНЛАЙН · OPENROUTER FREE";
-  $("#download").hidden = installed;
+  $("#download").hidden = installed || !info.ollama.connected;
   const sizes = {
     "qwen3:0.6b": "0,5",
     "qwen3:1.7b": "1,4",
@@ -138,11 +138,67 @@ function modelStatus() {
   };
   $("#download").textContent =
     "Скачать " + models.value + " · " + sizes[models.value] + " ГБ";
-  $("#install").textContent = installed
-    ? "Модель установлена на этом компьютере."
-    : "Для загрузки модели установите и запустите Ollama с ollama.com/download.";
+  $("#install").textContent =
+    info.ollama.detail +
+    (installed
+      ? " · Модель установлена."
+      : info.available.length
+        ? " · Выберите установленную модель или скачайте новую."
+        : "");
 }
+let refreshing = false,
+  downloading = false,
+  configured = false,
+  lastCheck = 0;
+const speaker = $("#speaker"),
+  tempo = $("#tempo"),
+  preview = $("#preview");
+function speechHint() {
+  const system = speaker.value === "system";
+  const missing = !system && !info.speech.installed.includes(speaker.value);
+  tempo.disabled = system;
+  preview.textContent = missing
+    ? "Скачать голос · 61 МБ и послушать"
+    : "Сохранить и послушать";
+  $("#ttsInfo").textContent = missing
+    ? "Модель загрузится с Hugging Face один раз. Озвучка работает на компьютере."
+    : system
+      ? "Системная озвучка eSpeak NG."
+      : "Piper · Голос работает локально. Для чтения ответов включите динамик.";
+}
+speaker.onchange = speechHint;
+preview.onclick = async () => {
+  if (busy || capture || opening) {
+    $("#previewStatus").textContent =
+      "Завершите голосовой чат или дождитесь ответа.";
+    return;
+  }
+  preview.disabled = speaker.disabled = tempo.disabled = true;
+  working(true);
+  $("#previewStatus").textContent = "Подготавливаю голос…";
+  try {
+    info.speech = await call("/speech", {
+      voice: speaker.value,
+      speed: tempo.value,
+    });
+    info.tts =
+      info.speech.system || info.speech.installed.includes(info.speech.voice);
+    await speak(
+      "Добрый вечер, сэр. Все системы в норме. Чем могу помочь?",
+      true,
+    );
+    $("#previewStatus").textContent = "Голос сохранён.";
+  } catch (error) {
+    $("#previewStatus").textContent = error.message;
+  } finally {
+    preview.disabled = speaker.disabled = false;
+    speechHint();
+    working(false);
+  }
+};
 async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
   try {
     info = await call("/status");
     $("#platform").textContent =
@@ -161,7 +217,8 @@ async function refresh() {
     const preferred = models.value || info.default;
     const selected = info.available.includes(preferred)
       ? preferred
-      : info.available[0] || preferred;
+      : info.available[0] ||
+        (info.models.includes(preferred) ? preferred : info.models[0]);
     models.replaceChildren(
       ...info.models.map(
         (id) =>
@@ -177,22 +234,36 @@ async function refresh() {
     if (!info.stt)
       $("#voiceInfo").textContent =
         "Для голоса запустите установщик Jarvis AI.";
-    $("#ttsInfo").textContent = info.tts
-      ? {
-          win32: "Озвучка Windows. Для русского языка установите голос ru-RU.",
-          darwin: "Озвучка macOS. Нужен голос Milena.",
-        }[info.platform] || "Озвучка ответов — eSpeak NG."
-      : "Для озвучки установите espeak-ng.";
+    if (info.speech.supported) {
+      $("#speechOptions").hidden = false;
+      if (!configured) {
+        speaker.value = info.speech.voice;
+        tempo.value = info.speech.speed;
+        configured = true;
+      }
+      if (!preview.disabled) speechHint();
+    } else
+      $("#ttsInfo").textContent = info.tts
+        ? {
+            win32:
+              "Озвучка Windows. Для русского языка установите голос ru-RU.",
+            darwin: "Озвучка macOS. Нужен голос Milena.",
+          }[info.platform] || "Озвучка ответов — eSpeak NG."
+        : "Для озвучки установите espeak-ng.";
     if (phase === "error") state("idle");
     return true;
   } catch {
     state("error");
     $("#hint").textContent = "Перезапустите Джарвиса";
     return false;
+  } finally {
+    refreshing = false;
+    lastCheck = Date.now();
   }
 }
 models.onchange = modelStatus;
 $("#download").onclick = async () => {
+  downloading = true;
   const controls = [models, $("#download"), $("#refresh")];
   controls.forEach((el) => (el.disabled = true));
   $("#install").textContent =
@@ -203,11 +274,15 @@ $("#download").onclick = async () => {
   } catch (error) {
     $("#install").textContent = error.message;
   } finally {
+    downloading = false;
     controls.forEach((el) => (el.disabled = false));
   }
 };
 $("#refresh").onclick = refresh;
-$("#settings").onclick = () => dialog.showModal();
+$("#settings").onclick = () => {
+  dialog.showModal();
+  if (!downloading) refresh();
+};
 $("#close").onclick = () => dialog.close();
 $("#clear").onclick = () => {
   history.length = 0;
@@ -225,15 +300,15 @@ function audioEnabled(enabled) {
   if (!spoken && playback) playback.pause();
 }
 
-async function speak(text) {
-  if (!spoken) return;
+async function speak(text, test = false) {
+  if (!test && !spoken) return;
   const session = generation;
   let url;
   try {
     url = URL.createObjectURL(
       await call("/speak", { text: text.slice(0, 1500) }),
     );
-    if (!spoken || session !== generation) return;
+    if ((!test && !spoken) || session !== generation) return;
     state("speak");
     playback = new Audio(url);
     await new Promise((resolve, reject) => {
@@ -243,6 +318,10 @@ async function speak(text) {
     });
     if (capture) await new Promise((resolve) => setTimeout(resolve, 300));
   } catch {
+    if (test)
+      throw Error(
+        "Не удалось воспроизвести голос. Проверьте аудиовыход или выберите системный голос.",
+      );
     message(
       "Не удалось озвучить ответ. Проверьте голос системы и доступ к аудиовыходу.",
       "Система",
@@ -277,6 +356,13 @@ async function ask(text) {
   message(text);
   $("#input").value = "";
   try {
+    if (
+      !cloud() &&
+      !downloading &&
+      !info.available.length &&
+      Date.now() - lastCheck > 5000
+    )
+      await refresh();
     const result = await call("/ask", {
       text,
       history,
@@ -284,6 +370,13 @@ async function ask(text) {
       key: cloud() ? secret.value.trim() : undefined,
     });
     message(result.text, "Джарвис  /  " + result.source);
+    if (
+      !cloud() &&
+      result.source === "Система" &&
+      result.text.includes("Ollama") &&
+      !downloading
+    )
+      await refresh();
     if (result.url) {
       const source = document.createElement("small");
       source.textContent = result.url;
@@ -491,7 +584,15 @@ setInterval(async () => {
         working(false);
       }
     }
-    if (phase === "error") await refresh();
+    if (
+      phase === "error" ||
+      (!cloud() &&
+        !downloading &&
+        !dialog.open &&
+        !info?.available.length &&
+        Date.now() - lastCheck > 10000)
+    )
+      await refresh();
   } catch {
     state("error");
   } finally {
