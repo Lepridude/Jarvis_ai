@@ -4,14 +4,14 @@ import hashlib
 import json
 import re
 import shutil
-import subprocess
 import threading
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.request import urlopen
 from zipfile import ZipFile
 
+from .online import trusted
+from .platforms import synthesize
 from .storage import data_dir
 
 NAME = "vosk-model-small-ru-0.22"
@@ -28,7 +28,7 @@ def install():
     with TemporaryDirectory(dir=folder) as temp:
         path = Path(temp) / "ru.zip"
         with (
-            urlopen(f"https://alphacephei.com/vosk/models/{NAME}.zip", timeout=90) as r,
+            trusted("alphacephei.com", f"/vosk/models/{NAME}.zip", timeout=90) as r,
             path.open("wb") as out,
         ):
             shutil.copyfileobj(r, out)
@@ -69,13 +69,7 @@ def recognize(pcm):
 
 
 def speak(text):
-    return subprocess.run(
-        ["espeak-ng", "-v", "ru", "-s", "165", "--stdout", "--stdin"],
-        input=text[:1500].encode("utf-8"),
-        capture_output=True,
-        check=True,
-        timeout=12,
-    ).stdout
+    return synthesize(text)
 
 
 if __name__ == "__main__":

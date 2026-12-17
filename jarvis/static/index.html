@@ -15,6 +15,11 @@
         <img src="/mark.svg" alt="" />JARVIS <span>AI</span>
       </div>
       <div class="tools">
+        <button id="pilot" title="Управление приложениями" aria-label="Пилот">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 3l6 17 3-7 7-3ZM13 13l7 7" /></svg
+          ><span>Пилот</span>
+        </button>
         <button
           id="weather"
           title="Погода и местоположение"
@@ -84,7 +89,9 @@
         </div>
         <div class="scroll">
           <div id="intro">
-            <div class="eyebrow">JARVIS &nbsp; / &nbsp; LINUX</div>
+            <div class="eyebrow">
+              JARVIS &nbsp; / &nbsp; <span id="platform">DESKTOP</span>
+            </div>
             <h1>Чем помочь?</h1>
             <p>Задайте вопрос или выберите команду.</p>
             <div class="examples">
@@ -148,7 +155,32 @@
         <strong>Настройки</strong
         ><button id="close" aria-label="Закрыть">×</button>
       </div>
-      <label for="models">Модель Ollama</label>
+      <label for="provider">Ответы нейросети</label>
+      <select id="provider">
+        <option value="local">На компьютере · Ollama</option>
+        <option value="online">Онлайн · OpenRouter Free</option>
+      </select>
+      <section id="cloud" hidden>
+        <p>
+          Текст вопросов, расшифровка реплик и до трёх последних пар сообщений
+          онлайн-диалога уходят OpenRouter и провайдеру модели. Действуют лимиты
+          бесплатного тарифа. Снимки обрабатывает только локальная модель.
+        </p>
+        <label for="key">Личный ключ с openrouter.ai/keys</label>
+        <input
+          id="key"
+          type="password"
+          maxlength="240"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="sk-or-…"
+        />
+        <p>
+          Ключ хранится в памяти окна до выхода из онлайн-режима. Не сообщайте
+          его Джарвису в чате.
+        </p>
+      </section>
+      <label for="models">Локальная модель Ollama</label>
       <select id="models"></select>
       <p id="install"></p>
       <button id="download" hidden>Скачать модель</button>
@@ -166,9 +198,30 @@
       </p>
       <p id="ttsInfo"></p>
       <p>
-        Обработка речи и диалог выполняются на компьютере. Команды погоды и
-        открытия браузера используют интернет.
+        Распознавание голоса всегда локальное. Команды «Вики», погоды и открытия
+        браузера используют интернет.
       </p>
+    </dialog>
+    <dialog id="pilotPanel">
+      <div class="top">
+        <strong>Пилот</strong
+        ><button id="pilotClose" aria-label="Закрыть панель Пилота">×</button>
+      </div>
+      <p>
+        Откройте приложение и поставьте курсор в нужное поле. Перед действием
+        выберите окно и проверьте весь план. Вставка заменит буфер обмена.
+      </p>
+      <div class="examples">
+        <button data-task="Пилот, найди ">Найти в окне</button>
+        <button data-task="Пилот, вставь ">Вставить текст</button>
+        <button data-task="Пилот, составь ">Написать с помощью ИИ</button>
+        <button data-task="Посмотри окно, ">Задать вопрос об окне</button>
+      </div>
+      <p>
+        Можно сказать «Пилот, прокрути вниз» или «Пилот, следующая вкладка». Для
+        анализа окна скачайте qwen3-vl:2b. Для ввода на Linux требуется X11.
+      </p>
+      <p id="desktopHint" hidden>Откройте приложение Qt для доступа к окнам.</p>
     </dialog>
     <dialog id="weatherPanel" aria-labelledby="wxTitle">
       <div class="top">

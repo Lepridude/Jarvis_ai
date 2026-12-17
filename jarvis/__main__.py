@@ -3,16 +3,16 @@
 import argparse
 import importlib.util
 import json
-import mimetypes
 import os
 import secrets
-import shutil
 import subprocess
+import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import assistant, brain, storage, voice
+from . import assistant, brain, online, storage, voice
+from .platforms import has_voice
 from .weather import Weather
 
 STATIC = Path(__file__).with_name("static")
@@ -30,6 +30,7 @@ class Server(ThreadingHTTPServer):
         self.host = f"127.0.0.1:{self.server_port}"
         self.token = secrets.token_urlsafe(32)
         self.entry = "/"
+        self.review = None
         self.weather = Weather()
 
 
@@ -62,7 +63,15 @@ class Handler(BaseHTTPRequestHandler):
                 kind="text/html; charset=utf-8",
             )
         if file := ASSETS.get(self.path):
-            return self.send(file.read_bytes(), kind=mimetypes.guess_type(file.name)[0])
+            return self.send(
+                file.read_bytes(),
+                kind={
+                    ".js": "text/javascript",
+                    ".css": "text/css",
+                    ".svg": "image/svg+xml",
+                    ".webp": "image/webp",
+                }[file.suffix],
+            )
         self.send({}, 404)
 
     def do_POST(self):
@@ -87,9 +96,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(
                     {
                         "models": brain.MODELS,
+                        "desktop": self.server.review is not None,
+                        "platform": sys.platform,
                         "default": brain.DEFAULT,
                         "available": brain.available(),
-                        "tts": bool(shutil.which("espeak-ng")),
+                        "tts": has_voice(),
                         "stt": bool(
                             importlib.util.find_spec("vosk")
                             and (
@@ -119,10 +130,19 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/ask":
                 model = data.get("model", brain.DEFAULT)
                 history = data.get("history", [])
-                if model not in brain.MODELS or not isinstance(history, list):
+                if model not in (*brain.MODELS, online.ROUTER) or not isinstance(
+                    history, list
+                ):
                     return self.send({}, 400)
                 return self.send(
-                    assistant.reply(text.strip(), history, model, self.server.weather)
+                    assistant.reply(
+                        text.strip(),
+                        history,
+                        model,
+                        self.server.weather,
+                        key=data.get("key"),
+                        review=self.server.review,
+                    )
                 )
             self.send({}, 404)
         except (ValueError, TypeError):
@@ -133,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     os.umask(0o077)
-    parser = argparse.ArgumentParser(description="Джарвис для Linux")
+    parser = argparse.ArgumentParser(description="Джарвис · Jarvis AI")
     parser.add_argument(
         "--no-browser", action="store_true", help="не открывать браузер"
     )
@@ -155,7 +175,7 @@ def main():
                 server.entry = "/" + secrets.token_urlsafe(32)
                 return run(server, STATIC / "mark.svg")
             if args.desktop:
-                parser.error("Выполните ./setup.sh для установки Qt.")
+                parser.error("Запустите install.py для установки Qt.")
         url = "http://" + server.host
         print(f"Джарвис запущен — {url}\nДля выхода нажмите Ctrl+C.", flush=True)
         if not args.no_browser:

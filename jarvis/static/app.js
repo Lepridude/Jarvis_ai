@@ -103,27 +103,52 @@ function message(text, label) {
   $(".scroll").scrollTop = $(".scroll").scrollHeight;
 }
 
+const provider = $("#provider"),
+  secret = $("#key");
+const cloud = () => provider.value === "online";
+provider.onchange = () => {
+  history.length = 0;
+  secret.value = "";
+  $("#cloud").hidden = !cloud();
+  modelStatus();
+};
+$("#pilot").onclick = () => $("#pilotPanel").showModal();
+$("#pilotClose").onclick = () => $("#pilotPanel").close();
+document.querySelectorAll("[data-task]").forEach(
+  (b) =>
+    (b.onclick = () => {
+      $("#pilotPanel").close();
+      $("#input").value = b.dataset.task;
+      $("#input").focus();
+    }),
+);
 function modelStatus() {
   const installed = info.available.includes(models.value);
   $("#engine").textContent = installed
     ? models.value.toUpperCase() + " · ЛОКАЛЬНО"
     : "БАЗОВЫЕ КОМАНДЫ";
+  if (cloud()) $("#engine").textContent = "ОНЛАЙН · OPENROUTER FREE";
   $("#download").hidden = installed;
   const sizes = {
     "qwen3:0.6b": "0,5",
     "qwen3:1.7b": "1,4",
     "qwen3:4b": "2,5",
     "qwen3:8b": "5,2",
+    "qwen3-vl:2b": "1,9",
   };
   $("#download").textContent =
     "Скачать " + models.value + " · " + sizes[models.value] + " ГБ";
   $("#install").textContent = installed
     ? "Модель установлена на этом компьютере."
-    : "Для загрузки модели установите и запустите Ollama с ollama.com/download/linux.";
+    : "Для загрузки модели установите и запустите Ollama с ollama.com/download.";
 }
 async function refresh() {
   try {
     info = await call("/status");
+    $("#platform").textContent =
+      { darwin: "macOS", win32: "WINDOWS", linux: "LINUX" }[info.platform] ||
+      "DESKTOP";
+    $("#desktopHint").hidden = info.desktop;
     const preferred = models.value || info.default;
     const selected = info.available.includes(preferred)
       ? preferred
@@ -142,15 +167,18 @@ async function refresh() {
     wake.disabled = !info.stt || conversation || busy;
     if (!info.stt)
       $("#voiceInfo").textContent =
-        "Для голоса запустите ./setup.sh и перезапустите Джарвиса.";
+        "Для голоса запустите установщик Jarvis AI.";
     $("#ttsInfo").textContent = info.tts
-      ? "Озвучка ответов — eSpeak NG."
+      ? {
+          win32: "Озвучка Windows. Для русского языка установите голос ru-RU.",
+          darwin: "Озвучка macOS. Нужен голос Milena.",
+        }[info.platform] || "Озвучка ответов — eSpeak NG."
       : "Для озвучки установите espeak-ng.";
     if (phase === "error") state("idle");
     return true;
   } catch {
     state("error");
-    $("#hint").textContent = "Перезапустите ./start.sh";
+    $("#hint").textContent = "Перезапустите Джарвиса";
     return false;
   }
 }
@@ -207,7 +235,7 @@ async function speak(text) {
     if (capture) await new Promise((resolve) => setTimeout(resolve, 300));
   } catch {
     message(
-      "Не удалось озвучить ответ. Проверьте eSpeak NG и разрешение браузера на звук.",
+      "Не удалось озвучить ответ. Проверьте голос системы и доступ к аудиовыходу.",
       "Система",
     );
   } finally {
@@ -217,6 +245,8 @@ async function speak(text) {
 }
 function working(value) {
   busy = value;
+  provider.disabled = value;
+  secret.disabled = value;
   for (const button of document.querySelectorAll(
     "#send,#clear,#help,[data-ask]",
   ))
@@ -238,9 +268,22 @@ async function ask(text) {
   message(text);
   $("#input").value = "";
   try {
-    const result = await call("/ask", { text, history, model: models.value });
+    const result = await call("/ask", {
+      text,
+      history,
+      model: cloud() ? "openrouter/free" : models.value,
+      key: cloud() ? secret.value.trim() : undefined,
+    });
     message(result.text, "Джарвис  /  " + result.source);
-    if (result.source !== "Команда" && info.available.includes(result.source)) {
+    if (result.url) {
+      const source = document.createElement("small");
+      source.textContent = result.url;
+      $("#log").lastElementChild.append(source);
+    }
+    if (
+      result.conversation &&
+      (cloud() || info.available.includes(result.source))
+    ) {
       history.push(
         { role: "user", content: text.slice(0, 600) },
         { role: "assistant", content: result.text.slice(0, 600) },

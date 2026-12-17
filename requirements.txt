@@ -1,2 +1,7 @@
 PySide6==6.11.3
-vosk==0.3.45
+psutil==7.2.2
+vosk==0.3.45 ; sys_platform != "darwin"
+vosk==0.3.44 ; sys_platform == "darwin"
+python-xlib==0.33 ; sys_platform == "linux"
+pyobjc-framework-Quartz==13.1 ; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices==13.1 ; sys_platform == "darwin"

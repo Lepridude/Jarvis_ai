@@ -1,17 +1,15 @@
 """OpenUltron assistant_tools adapted for local SQLite and Russian reminders."""
 
-import os
 import sqlite3
 import time
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
-from pathlib import Path
+
+from .platforms import data_root
 
 
 def data_dir():
-    return (
-        Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "jarvis-ai"
-    )
+    return data_root() / "jarvis-ai"
 
 
 @contextmanager

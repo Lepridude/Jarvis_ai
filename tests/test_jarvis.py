@@ -18,7 +18,9 @@ class Commands(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        env = patch.dict(os.environ, XDG_DATA_HOME=temp.name, HOME=temp.name)
+        env = patch.dict(
+            os.environ, XDG_DATA_HOME=temp.name, HOME=temp.name, USERPROFILE=temp.name
+        )
         env.start()
         self.addCleanup(env.stop)
 
@@ -75,18 +77,21 @@ class Commands(unittest.TestCase):
         folder.mkdir()
         for name in ("Отчёт.pdf", ".отчёт", "отчёт.key", "отчёт пароли.txt"):
             (folder / name).touch()
-        (folder / "отчёт ссылка").symlink_to(folder / "Отчёт.pdf")
-        self.assertEqual(instant("Найди файл отчёт"), "1. Документы/Отчёт.pdf")
+        if os.name != "nt":
+            (folder / "отчёт ссылка").symlink_to(folder / "Отчёт.pdf")
+        self.assertEqual(
+            instant("Найди файл отчёт"), "1. " + str(Path("Документы") / "Отчёт.pdf")
+        )
 
     @patch("jarvis.linux.subprocess.Popen")
     @patch("jarvis.linux.shutil.which", return_value="/bin/kcalc")
     def test_app(self, which, popen):
-        instant("Открой калькулятор")
+        linux.desktop("открой калькулятор")
         self.assertEqual(popen.call_args.args[0], ["gnome-calculator"])
-        instant("Открой калькулятор; echo bad")
+        linux.desktop("открой калькулятор; echo bad")
         self.assertEqual(popen.call_count, 1)
 
-    @patch("jarvis.linux.desktop", return_value="Готово.")
+    @patch("jarvis.platforms.launch", return_value="Готово.")
     def test_sequence(self, action):
         instant("Пилот, открой редактор и запусти скрипт")
         action.assert_not_called()

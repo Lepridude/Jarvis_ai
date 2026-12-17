@@ -78,7 +78,7 @@ def desktop(command):
         return "Команда недоступна. Проверьте приложения и звук в текущем сеансе Linux."
 
 
-def sequence(request):
+def legacy_steps(request):
     """Validate the entire list before launching any of the desktop commands."""
     import re
 
@@ -88,11 +88,20 @@ def sequence(request):
         | set(MEDIA)
         | {f"{verb} {app}" for verb in ("открой", "запусти") for app in APPS}
     )
-    if not (1 <= len(steps) <= 5) or any(step not in allowed for step in steps):
+    return (
+        steps if 1 <= len(steps) <= 5 and all(step in allowed for step in steps) else []
+    )
+
+
+def sequence(request):
+    from .platforms import launch
+
+    steps = legacy_steps(request)
+    if not steps:
         return "Выберите до пяти команд для приложений, музыки или звука. Например, «Пилот, открой редактор и выключи звук»."
     answers = []
     for step in steps:
-        result = desktop(step)
+        result = launch(step)
         answers.append(f"{step} — {result}")
         if result != "Готово." and not result.startswith("Открываю"):
             break

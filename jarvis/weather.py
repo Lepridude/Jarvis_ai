@@ -7,13 +7,14 @@ import re
 import threading
 import time
 from urllib.parse import urlencode
-from urllib.request import urlopen
+
+from .online import trusted
 
 
 def fetch(host, path, **params):
-    url = f"https://{host}.open-meteo.com/v1/{path}?{urlencode(params)}"
+    url = f"/v1/{path}?{urlencode(params)}"
     try:
-        with urlopen(url, timeout=10) as response:
+        with trusted(host + ".open-meteo.com", url, timeout=10) as response:
             result = json.loads(response.read(256000))
         if not isinstance(result, dict) or result.get("error"):
             raise ValueError

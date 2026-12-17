@@ -60,7 +60,10 @@ def run(server, icon):
     app.setApplicationName("Jarvis AI")
     app.setDesktopFileName("jarvis-ai")
     app.setWindowIcon(QIcon(str(icon)))
+    from .review import Review
+
     view = QWebEngineView()
+    server.review = Review(view)
     view.resize(1180, 780)
     view.setMinimumSize(380, 540)
     view.setWindowTitle("Джарвис · Jarvis AI")

@@ -601,3 +601,44 @@ input[type="checkbox"] {
   color: var(--cyan);
   background: #193040;
 }
+#key {
+  width: 100%;
+  border-radius: 10px;
+  padding: 12px;
+  background: #080f17;
+  border: 1px solid var(--line);
+}
+#pilot {
+  border-radius: 24px;
+  padding: 9px 14px;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--cyan);
+}
+#pilotClose {
+  font-size: 25px;
+  padding: 0 8px;
+}
+#pilotPanel .examples {
+  margin: 14px 0;
+}
+#cloud p {
+  color: #ffd4a2;
+}
+@media (max-width: 660px) {
+  #pilot span,
+  #summary {
+    display: none;
+  }
+  #pilot,
+  #weather {
+    padding: 8px;
+  }
+  .brand {
+    font-size: 14px;
+    letter-spacing: 2px;
+  }
+  .brand img {
+    margin-right: 7px;
+  }
+}
