@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 
-from . import brain, journal, online, pilot, storage
+from . import brain, journal, online, pilot, storage, web
 from .calculator import calculate
 from .files import find_files
 from .linux import legacy_steps, sequence
@@ -15,6 +15,9 @@ HELP = """Попробуйте сказать или написать
 • Который час? / Какая сегодня дата? / Состояние системы
 • Посчитай (42 + 8) * 2
 • Открой калькулятор / редактор / файлы / браузер / Телеграм (Linux)
+• Открой Хром и вбей ютюб / Открой YouTube в Firefox
+• Найди в интернете новости Fedora / Найди на ютубе уроки Python
+• Проверь интернет / Узнай в интернете про Луну (Википедия)
 • Пилот, найди договор / Пилот, вставь Доброе утро
 • Посмотри окно, что здесь открыто? / Вики Линукс
 • Найди файл отчёт
@@ -78,7 +81,14 @@ def instant(said, weather=None):
     now = datetime.now()
     if cmd in ("", "привет", "здравствуй", "ты здесь"):
         return "Я на связи. Чем помочь?"
-    if cmd in ("помощь", "команды", "что ты умеешь", "список команд"):
+    if web.clean(cmd) in (
+        "помощь",
+        "команды",
+        "что ты умеешь",
+        "что ты можешь",
+        "что ты можешь сделать",
+        "список команд",
+    ):
         return HELP
     if cmd in (
         "время",
@@ -196,8 +206,22 @@ def instant(said, weather=None):
 
 def route(text, history, model, weather, key, review, profile=None):
     said = WAKE.sub("", text).strip()
+    command = web.clean(said)
+    if command.lower() in (
+        "проверь интернет",
+        "проверь подключение к интернету",
+        "есть интернет",
+        "у тебя есть доступ к интернету",
+        "ты подключен к интернету",
+        "ты подключён к интернету",
+    ):
+        return {"source": "Интернет", "text": web.connection()}
+    if target := web.parse(said):
+        return web.navigate(target)
     if match := re.fullmatch(
-        r"(?:вики|найди в википедии)[ ,:]+(.+)", said, re.IGNORECASE
+        r"(?:вики|найди в википедии|узнай в интернете(?: про)?)[ ,:]+(.+)",
+        command,
+        re.IGNORECASE,
     ):
         return online.wiki(match[1])
     if match := re.fullmatch(

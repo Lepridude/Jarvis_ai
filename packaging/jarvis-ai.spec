@@ -1,5 +1,5 @@
 Name: jarvis-ai
-Version: 0.6.0
+Version: 0.7.0
 Release: 1
 Summary: Russian desktop voice assistant with local and online chat
 License: Apache-2.0
@@ -39,6 +39,9 @@ sed -i '1c#!/usr/bin/python3.13' "%{buildroot}/usr/lib/jarvis-ai/launcher.py"
 /usr/share/doc/jarvis-ai
 
 %changelog
+* Thu Dec 17 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.7.0-1
+- Add browser commands, online search and per-site connection tests
+
 * Thu Dec 17 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.6.0-1
 - Add local conversations, personal preferences and Telegram Desktop launcher
 

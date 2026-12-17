@@ -308,8 +308,8 @@
       </section>
       <p id="ttsInfo"></p>
       <p>
-        Распознавание голоса всегда локальное. Команды «Вики», погоды и открытия
-        браузера используют интернет.
+        Распознавание голоса выполняется локально. Погода, «Вики», проверка
+        сайтов и поиск в браузере используют интернет.
       </p>
     </dialog>
     <dialog id="pilotPanel">
@@ -332,6 +332,18 @@
         анализа окна скачайте qwen3-vl:2b. В Linux автоматический ввод доступен
         в X11.
       </p>
+      <strong>Интернет</strong>
+      <p>
+        Выберите команду, при необходимости допишите запрос и нажмите
+        «Отправить».
+      </p>
+      <div class="examples">
+        <button data-task="Открой YouTube">Открыть YouTube</button>
+        <button data-task="Найди в интернете ">Поиск Google</button>
+        <button data-task="Найди на ютубе ">Поиск на YouTube</button>
+        <button data-task="Вики ">Справка из Википедии</button>
+        <button data-task="Проверь интернет">Проверить интернет</button>
+      </div>
       <p id="desktopHint" hidden>Откройте приложение Qt для доступа к окнам.</p>
     </dialog>
     <dialog id="weatherPanel" aria-labelledby="wxTitle">
