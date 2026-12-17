@@ -57,21 +57,49 @@ def desktop(command):
     try:
         if command.startswith(("открой ", "запусти ")):
             name = command.split(" ", 1)[1]
-            if name not in APPS:
+            if name in ("телеграм", "телеграмм", "telegram"):
+                binary = next(
+                    (
+                        x
+                        for x in ("telegram-desktop", "Telegram", "telegram")
+                        if shutil.which(x)
+                    ),
+                    None,
+                )
+                if binary:
+                    args = [binary]
+                elif (
+                    shutil.which("flatpak")
+                    and subprocess.run(
+                        ["flatpak", "info", "org.telegram.desktop"],
+                        timeout=4,
+                        capture_output=True,
+                        check=False,
+                    ).returncode
+                    == 0
+                ):
+                    args = ["flatpak", "run", "org.telegram.desktop"]
+                else:
+                    return "Не нашёл Telegram Desktop. Проверьте установку приложения."
+            elif name not in APPS:
                 return "Могу открыть калькулятор, редактор, файлы или браузер."
-            choices = APPS[name]
-            if "KDE" in os.getenv("XDG_CURRENT_DESKTOP", "").upper().split(":"):
-                choices = sorted(
-                    choices, key=lambda a: a not in ("kate", "kwrite", "kcalc", "kalk")
-                )
-            exe = next((app for app in choices if shutil.which(app)), None)
-            if not exe:
-                return f"Нет подходящей программы. Установите {choices[0]}."
-            args = [exe]
-            if exe == "xdg-open":
-                args.append(
-                    "https://duckduckgo.com/" if name == "браузер" else str(Path.home())
-                )
+            else:
+                choices = APPS[name]
+                if "KDE" in os.getenv("XDG_CURRENT_DESKTOP", "").upper().split(":"):
+                    choices = sorted(
+                        choices,
+                        key=lambda a: a not in ("kate", "kwrite", "kcalc", "kalk"),
+                    )
+                exe = next((app for app in choices if shutil.which(app)), None)
+                if not exe:
+                    return f"Нет подходящей программы. Установите {choices[0]}."
+                args = [exe]
+                if exe == "xdg-open":
+                    args.append(
+                        "https://duckduckgo.com/"
+                        if name == "браузер"
+                        else str(Path.home())
+                    )
             subprocess.Popen(
                 args,
                 stdin=subprocess.DEVNULL,

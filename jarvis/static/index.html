@@ -66,8 +66,19 @@
       </section>
       <section class="chat" aria-label="Чат">
         <div class="top">
-          <strong>Диалог</strong
-          ><button
+          <button
+            id="historyButton"
+            aria-label="История диалогов"
+            title="История диалогов"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M3 11a9 9 0 1 1 2.4 7M3 5v6h6M12 7v5l3 2" /></svg
+            ><span>История</span>
+          </button>
+          <button id="newChat" title="Новый диалог" aria-label="Новый диалог">
+            <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
+          </button>
+          <button
             id="chat"
             aria-pressed="false"
             title="Начать разговор без обращения по имени"
@@ -79,7 +90,7 @@
           </button>
           <button
             id="clear"
-            title="Очистить диалог"
+            title="Удалить текущий диалог"
             aria-label="Очистить диалог"
           >
             <svg viewBox="0 0 24 24">
@@ -119,6 +130,7 @@
               </button>
             </div>
           </div>
+          <button id="older" hidden>Показать предыдущие сообщения</button>
           <div id="log" role="log"></div>
         </div>
         <form id="form">
@@ -150,11 +162,93 @@
         </footer>
       </section>
     </main>
+    <dialog id="library" aria-labelledby="libTitle">
+      <div class="top">
+        <strong id="libTitle">История диалогов</strong>
+        <button id="libraryClose" aria-label="Закрыть историю">×</button>
+      </div>
+      <button id="startThread" class="primary">＋ Новый диалог</button>
+      <input
+        id="filterChats"
+        type="search"
+        placeholder="Поиск по названию"
+        aria-label="Поиск по названию"
+      />
+      <p id="historyState"></p>
+      <div id="chatList"></div>
+      <div class="journalActions">
+        <button id="editProfile">Персонализация</button>
+        <button id="forgetAll">Удалить всё</button>
+      </div>
+    </dialog>
+    <dialog id="profilePanel" aria-labelledby="profileTitle">
+      <div class="top">
+        <strong id="profileTitle">Персонализация</strong>
+        <button id="profileClose" aria-label="Закрыть профиль">×</button>
+      </div>
+      <label for="nickname">Как к вам обращаться?</label>
+      <input
+        id="nickname"
+        maxlength="40"
+        autocomplete="off"
+        placeholder="Имя или обращение, например Сэр"
+      />
+      <label for="tone">Стиль общения</label>
+      <select id="tone">
+        <option value="neutral">Нейтральный</option>
+        <option value="friendly">Дружеский · на ты</option>
+        <option value="formal">Деловой · на вы</option>
+        <option value="butler">Джарвис · с лёгкой иронией</option>
+      </select>
+      <label for="answerLength">Объём ответа</label>
+      <select id="answerLength">
+        <option value="brief">Кратко</option>
+        <option value="normal">По существу</option>
+        <option value="full">Подробно с примерами</option>
+      </select>
+      <label for="instructions">Что учитывать при ответах?</label>
+      <textarea
+        id="instructions"
+        maxlength="600"
+        rows="3"
+        placeholder="Я использую Fedora и KDE. Давай команды для DNF."
+      ></textarea>
+      <p>
+        Профиль используется для приветствия и ответов локальной модели. Не
+        вводите пароли.
+      </p>
+      <label class="check"
+        ><input id="persist" type="checkbox" /> Сохранять историю на
+        компьютере</label
+      >
+      <p>
+        Диалоги записываются без шифрования. Если отключить запись, старые чаты
+        останутся в истории.
+      </p>
+      <p id="profileError" role="alert"></p>
+      <button class="primary" id="saveProfile">Сохранить</button>
+    </dialog>
+    <dialog id="confirmDelete" aria-labelledby="confirmText">
+      <h2 id="confirmText"></h2>
+      <p>
+        Восстановить переписку не получится. Заметки и напоминания останутся.
+      </p>
+      <div class="journalActions">
+        <button id="cancelDelete" autofocus>Отмена</button
+        ><button id="doDelete">Удалить</button>
+      </div>
+    </dialog>
     <dialog id="preferences">
       <div class="top">
         <strong>Настройки</strong
         ><button id="close" aria-label="Закрыть">×</button>
       </div>
+      <button id="openProfile">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 7 0 0 1 16 0" /></svg
+        >Персонализация<span id="profileName"></span>
+      </button>
       <label for="provider">Ответы нейросети</label>
       <select id="provider">
         <option value="local">На компьютере · Ollama</option>

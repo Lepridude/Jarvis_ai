@@ -1,3 +1,4 @@
+import { createJournal } from "./journal.js";
 import { setupWeather } from "./weather.js";
 import { NeuralOrb } from "./neuralOrb.js";
 import { OrbParams } from "./orbStates.js";
@@ -41,10 +42,14 @@ const params = new OrbParams();
 let last = 0;
 const light = $("#light");
 light.onchange = () => {
+  journal.save({ light: light.checked });
+  applyLight();
+};
+function applyLight() {
   $("canvas").hidden = light.checked;
   $(".fallback").hidden = !light.checked && !!orb;
   if (!light.checked) requestAnimationFrame(frame);
-};
+}
 function frame(now) {
   if (light.checked) return;
   if (!orb || orb.contextLost) {
@@ -89,7 +94,7 @@ async function call(path, data = {}) {
   return path === "/speak" ? response.blob() : response.json();
 }
 
-function message(text, label) {
+function message(text, label, fragment = null) {
   $("#intro").hidden = true;
   const el = document.createElement("div");
   el.className = label ? "msg" : "msg me";
@@ -99,6 +104,10 @@ function message(text, label) {
     el.append(source);
   }
   el.append(document.createTextNode(text));
+  if (fragment) {
+    fragment.append(el);
+    return;
+  }
   $("#log").append(el);
   $(".scroll").scrollTop = $(".scroll").scrollHeight;
 }
@@ -106,6 +115,15 @@ function message(text, label) {
 const provider = $("#provider"),
   secret = $("#key");
 const cloud = () => provider.value === "online";
+const journal = createJournal({
+  call,
+  context: history,
+  cloud,
+  stop,
+  message,
+  working,
+  busy: () => busy,
+});
 provider.onchange = () => {
   history.length = 0;
   secret.value = "";
@@ -214,7 +232,9 @@ async function refresh() {
       $('[data-task^="Пилот, вставь"]').textContent = "Скопировать текст";
       $('[data-task^="Посмотри окно"]').textContent = "Выбрать снимок";
     }
-    const preferred = models.value || info.default;
+    const preferred = info.available.includes(journal.preferred())
+      ? journal.preferred()
+      : models.value || journal.preferred() || info.default;
     const selected = info.available.includes(preferred)
       ? preferred
       : info.available[0] ||
@@ -261,7 +281,10 @@ async function refresh() {
     lastCheck = Date.now();
   }
 }
-models.onchange = modelStatus;
+models.onchange = () => {
+  modelStatus();
+  journal.save({ model: models.value });
+};
 $("#download").onclick = async () => {
   downloading = true;
   const controls = [models, $("#download"), $("#refresh")];
@@ -270,6 +293,7 @@ $("#download").onclick = async () => {
     "Ollama загружает модель. Это может занять несколько минут…";
   try {
     await call("/download", { model: models.value });
+    await journal.save({ model: models.value });
     await refresh();
   } catch (error) {
     $("#install").textContent = error.message;
@@ -284,14 +308,10 @@ $("#settings").onclick = () => {
   if (!downloading) refresh();
 };
 $("#close").onclick = () => dialog.close();
-$("#clear").onclick = () => {
-  history.length = 0;
-  $("#log").replaceChildren();
-  $("#intro").hidden = false;
-};
 $("#audio").onclick = () => {
   if (!info?.tts) return dialog.showModal();
   audioEnabled(!spoken);
+  if (!conversation) journal.save({ audio: spoken });
 };
 function audioEnabled(enabled) {
   spoken = enabled;
@@ -336,7 +356,7 @@ function working(value) {
   provider.disabled = value;
   secret.disabled = value;
   for (const button of document.querySelectorAll(
-    "#send,#clear,#help,[data-ask]",
+    "#send,#clear,#help,#newChat,#historyButton,#openProfile,#editProfile,[data-ask]",
   ))
     button.disabled = value;
   mic.disabled = conversation || (value && !capture);
@@ -364,6 +384,7 @@ async function ask(text) {
     )
       await refresh();
     const result = await call("/ask", {
+      ...journal.params(),
       text,
       history,
       model: cloud() ? "openrouter/free" : models.value,
@@ -392,6 +413,7 @@ async function ask(text) {
       );
       if (history.length > 6) history.splice(0, 2);
     }
+    journal.saved(result);
     if (session === generation) await speak(result.text);
   } catch {
     message("Запрос не выполнен. Проверьте, запущен ли Джарвис.", "Система");
@@ -563,7 +585,15 @@ wake.onchange = () => (wake.checked ? listen() : stop());
 window.addEventListener("pagehide", stop);
 
 setupWeather(call);
+working(true);
+const savedProfile = await journal.init();
+if (savedProfile.light) {
+  light.checked = true;
+  applyLight();
+}
 await refresh();
+if (savedProfile.audio && info?.tts) audioEnabled(true);
+working(false);
 let polling = false;
 setInterval(async () => {
   if (

@@ -5,13 +5,14 @@ import importlib.util
 import json
 import os
 import secrets
+import sqlite3
 import subprocess
 import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import assistant, brain, linux, online, speech, storage, voice
+from . import assistant, brain, journal, linux, online, speech, storage, voice
 from .weather import Weather
 
 STATIC = Path(__file__).with_name("static")
@@ -91,6 +92,15 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(raw)
             if not isinstance(data, dict):
                 return self.send({}, 400)
+            if self.path in ("/history", "/profile"):
+                try:
+                    if self.path == "/history":
+                        return self.send(journal.library(data))
+                    return self.send(
+                        journal.update(data) if data else journal.profile()
+                    )
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 400)
             if self.path == "/speech":
                 try:
                     speech.configure(data.get("voice"), data.get("speed"))
@@ -149,17 +159,38 @@ class Handler(BaseHTTPRequestHandler):
                     model != online.ROUTER and not brain.local_name(model)
                 ) or not isinstance(history, list):
                     return self.send({}, 400)
-                return self.send(
-                    assistant.reply(
-                        text.strip(),
-                        history,
-                        model,
-                        self.server.weather,
-                        key=data.get("key"),
-                        review=self.server.review,
-                    )
+                if (
+                    "chat" in data
+                    and data["chat"] is not None
+                    and not journal.valid_id(data["chat"])
+                ):
+                    return self.send({}, 400)
+                profile = journal.profile() if "chat" in data else None
+                result = assistant.reply(
+                    text.strip(),
+                    history,
+                    model,
+                    self.server.weather,
+                    key=data.get("key"),
+                    review=self.server.review,
+                    profile=profile,
                 )
+                if profile and profile["history"] and data.get("save") is True:
+                    try:
+                        result["chat"] = journal.append(
+                            data["chat"], text.strip(), result
+                        )
+                    except (ValueError, sqlite3.Error, OSError):
+                        result["save_error"] = True
+                return self.send(result)
             self.send({}, 404)
+        except sqlite3.Error:
+            return self.send(
+                {
+                    "error": "Не удалось открыть историю. Проверьте доступ к файлу базы данных."
+                },
+                503,
+            )
         except (ValueError, TypeError):
             self.send({}, 400)
         except (OSError, ImportError, RuntimeError, subprocess.SubprocessError):

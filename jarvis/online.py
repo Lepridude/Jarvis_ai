@@ -10,7 +10,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .safety import looks_secret, redact
 
 ROUTER = "openrouter/free"
-UA = "JarvisAI/0.5 (https://github.com/Lepridude/Jarvis_ai)"
+UA = "JarvisAI/0.6 (https://github.com/Lepridude/Jarvis_ai)"
 
 
 class NoRedirect(HTTPRedirectHandler):

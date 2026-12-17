@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 
-from . import brain, online, pilot, storage
+from . import brain, journal, online, pilot, storage
 from .calculator import calculate
 from .files import find_files
 from .linux import legacy_steps, sequence
@@ -14,7 +14,7 @@ from .weather import Weather
 HELP = """Попробуйте сказать или написать
 • Который час? / Какая сегодня дата? / Состояние системы
 • Посчитай (42 + 8) * 2
-• Открой калькулятор / редактор / файлы / браузер
+• Открой калькулятор / редактор / файлы / браузер / Телеграм (Linux)
 • Пилот, найди договор / Пилот, вставь Доброе утро
 • Посмотри окно, что здесь открыто? / Вики Линукс
 • Найди файл отчёт
@@ -189,10 +189,12 @@ def instant(said, weather=None):
         return answer
     if m := re.fullmatch(r"погода (?:в )?([а-яa-z -]{2,80})", cmd):
         return brain.weather(m[1])
+    if re.fullmatch(r"ярость (?:открой|запусти) (?:телеграмм?|telegram)", cmd):
+        cmd = cmd.removeprefix("ярость ")
     return launch(cmd)
 
 
-def route(text, history, model, weather, key, review):
+def route(text, history, model, weather, key, review, profile=None):
     said = WAKE.sub("", text).strip()
     if match := re.fullmatch(
         r"(?:вики|найди в википедии)[ ,:]+(.+)", said, re.IGNORECASE
@@ -233,18 +235,41 @@ def route(text, history, model, weather, key, review):
             raise ValueError("Управление окнами доступно в приложении Qt.")
         steps = pilot.plan(task, model, key)
         return {"source": "Пилот", "text": review.submit(task, steps)}
+    if (
+        profile
+        and profile["name"]
+        and said.lower().strip(" .!?") in ("привет", "здравствуй", "ты здесь")
+    ):
+        return {
+            "text": f"На связи, {profile['name']}. Чем помочь?",
+            "source": "Команда",
+        }
     result = instant(text, weather)
     if result is not None:
-        return {"text": result, "source": "Команда"}
+        private = bool(
+            re.search(
+                r"погод|координат|местоположени|где я|запомни|забудь|помнишь|заметки|память|напомни|напоминани|найди файл",
+                said,
+                re.IGNORECASE,
+            )
+        )
+        return {"text": result, "source": "Команда", "private": private}
     return {
-        "text": brain.chat(said, history, model, key, strict=True),
+        "text": brain.chat(
+            said,
+            history,
+            model,
+            key,
+            strict=True,
+            system=journal.prompt(profile) if model != online.ROUTER else brain.SYSTEM,
+        ),
         "source": model,
         "conversation": True,
     }
 
 
-def reply(text, history, model, weather=None, *, key=None, review=None):
+def reply(text, history, model, weather=None, *, key=None, review=None, profile=None):
     try:
-        return route(text, history, model, weather, key, review)
+        return route(text, history, model, weather, key, review, profile)
     except ValueError as exc:
         return {"text": str(exc), "source": "Система"}
