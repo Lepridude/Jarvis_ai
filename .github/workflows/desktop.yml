@@ -1,0 +1,46 @@
+name: Desktop checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - "jarvis/**"
+      - "tests/**"
+      - "install.py"
+      - "requirements.txt"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  test:
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check packages and imports
+        run: |
+          python -m pip check
+          python -c "import vosk, psutil, jarvis.windows, jarvis.platforms"
+      - name: Check macOS window APIs
+        if: runner.os == 'macOS'
+        run: python -c "from HIServices import AXIsProcessTrusted; import AppKit, Quartz"
+      - name: Test assistant
+        run: |
+          python -m unittest discover -s tests -v
+      - name: CLI
+        run: python -m jarvis --ask "21*2"
