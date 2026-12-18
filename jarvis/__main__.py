@@ -147,15 +147,23 @@ class Handler(BaseHTTPRequestHandler):
                     )
             if self.path == "/apps" and sys.platform.startswith("linux"):
                 try:
+                    if data:
+                        if set(data) != {"launch"}:
+                            return self.send({}, 400)
+                        try:
+                            message = appmenu.select_app(data["launch"])
+                        except ValueError as exc:
+                            return self.send({"error": str(exc)}, 400)
+                        return self.send(
+                            {"source": "Приложения", "private": True, "text": message}
+                        )
                     processes = running.active_names()
                     return self.send(
                         {
                             "apps": [
                                 {
-                                    "name": a["name"],
-                                    "id": a["id"],
+                                    **appmenu.option(a),
                                     "base": a["base"],
-                                    "flatpak": a["flatpak"],
                                     "aliases": appmenu.aliases(a),
                                     "active": running.is_running(a, processes),
                                 }

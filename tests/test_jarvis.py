@@ -184,6 +184,21 @@ class HttpTests(unittest.TestCase):
         )
         self.assertEqual(self.request("GET", "/../README.md")[0], 404)
 
+    @patch("sys.platform", "linux")
+    @patch("jarvis.appmenu.start", return_value=True)
+    @patch("jarvis.appmenu.catalog")
+    def test_launch_from_catalog(self, catalog, start):
+        item = {"id": "test.desktop", "name": "Test", "flatpak": False}
+        app = dict(item, base="Test", bin="/usr/bin/test")
+        catalog.return_value = [app]
+        for choice in (None, {}, "test", dict(item, bin="test"), dict(item, flatpak=0)):
+            self.assertEqual(self.request("POST", "/apps", {"launch": choice})[0], 400)
+        start.assert_not_called()
+        status, body = self.request("POST", "/apps", {"launch": item})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["private"])
+        start.assert_called_once_with(app)
+
     def test_api(self):
         self.assertIn(self.server.token, self.request("GET", "/")[1])
         status, data = self.request("POST", "/ask", {"text": "Джарвис, посчитай 21*2"})

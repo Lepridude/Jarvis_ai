@@ -171,7 +171,7 @@ $("#showApps").onclick = async () => {
             if (busy) return;
             panel.close();
             $("#pilotPanel").close();
-            ask("Открой " + a.id, "Открой " + a.name);
+            launchApp(a);
           };
           return b;
         }),
@@ -538,7 +538,7 @@ function working(value) {
   provider.disabled = value;
   secret.disabled = value;
   for (const button of document.querySelectorAll(
-    "#send,#clear,#help,#newChat,#historyButton,#openProfile,#editProfile,[data-ask]",
+    "#send,#clear,#help,#newChat,#historyButton,#openProfile,#editProfile,[data-ask],#appChoices button",
   ))
     button.disabled = value;
   mic.disabled = conversation || (value && !capture);
@@ -553,14 +553,45 @@ function working(value) {
     } else if (capture) arm();
   }
 }
-async function ask(text, displayText = text) {
+function launchApp({ id, name, flatpak }) {
+  return ask("Открой " + name, { id, name, flatpak });
+}
+
+function showAppChoices(apps) {
+  const group = document.createElement("div");
+  group.id = "appChoices";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "Выберите приложение для запуска");
+  for (const app of apps) {
+    const button = document.createElement("button");
+    button.disabled = busy;
+    button.textContent = app.name + (app.flatpak ? " · Flatpak" : "");
+    const id = document.createElement("small");
+    id.textContent = app.id;
+    button.append(id);
+    button.onclick = () => launchApp(app);
+    group.append(button);
+  }
+  const cancel = document.createElement("button");
+  cancel.textContent = "Отмена";
+  cancel.onclick = () => {
+    group.remove();
+    $("#input").focus();
+  };
+  group.append(cancel);
+  $("#log").append(group);
+  $(".scroll").scrollTop = $(".scroll").scrollHeight;
+}
+
+async function ask(text, app = null) {
   if (!text.trim() || busy || !info) return;
   if (capture && !wake.checked && !conversation) stop();
   const session = generation;
   working(true);
   state("normal");
-  message(displayText);
-  $("#input").value = "";
+  $("#appChoices")?.remove();
+  message(text);
+  if (!app) $("#input").value = "";
   try {
     if (
       !cloud() &&
@@ -569,14 +600,18 @@ async function ask(text, displayText = text) {
       Date.now() - lastCheck > 5000
     )
       void refresh();
-    const result = await call("/ask", {
-      ...journal.params(),
-      text,
-      history,
-      model: cloud() ? "openrouter/free" : models.value,
-      key: cloud() ? secret.value.trim() : undefined,
-    });
-    message(result.text, "Джарвис  /  " + result.source);
+    const result = app
+      ? await call("/apps", { launch: app })
+      : await call("/ask", {
+          ...journal.params(),
+          text,
+          history,
+          model: cloud() ? "openrouter/free" : models.value,
+          key: cloud() ? secret.value.trim() : undefined,
+        });
+    const local = app || result.appChoices ? " · локально" : "";
+    message(result.text, "Джарвис  /  " + result.source + local);
+    if (result.appChoices) showAppChoices(result.appChoices);
     if (
       !cloud() &&
       result.source === "Система" &&
@@ -601,8 +636,11 @@ async function ask(text, displayText = text) {
     }
     journal.saved(result);
     if (session === generation) await speak(result.text);
-  } catch {
-    message("Запрос не выполнен. Проверьте, запущен ли Джарвис.", "Система");
+  } catch (error) {
+    message(
+      app ? error.message : "Запрос не выполнен. Проверьте, запущен ли Джарвис.",
+      "Система",
+    );
   } finally {
     working(false);
   }

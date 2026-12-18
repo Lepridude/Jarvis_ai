@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from . import linux, pilot, web
 from .safety import looks_secret
@@ -244,24 +245,50 @@ def match(query, apps):
     return []
 
 
+class Launch(NamedTuple):
+    ok: bool
+    text: str
+    choices: tuple = ()
+
+
+def option(app):
+    return {field: app[field] for field in ("id", "name", "flatpak")}
+
+
+def launch(app):
+    if start(app):
+        return Launch(True, "Передал запрос на запуск — " + app["name"] + ".")
+    return Launch(False, "Приложение не запустилось. Обновите список в «Пилоте».")
+
+
+def select_app(choice):
+    """Resolve a click against the current menu, never as a new voice command."""
+    if not isinstance(choice, dict) or type(choice.get("flatpak")) is not bool:
+        raise ValueError("Выберите приложение из меню.")
+    matches = [app for app in catalog() if app["id"] == choice.get("id")]
+    if len(matches) != 1 or option(matches[0]) != choice:
+        raise ValueError("Меню изменилось. Выберите приложение заново.")
+    return launch(matches[0]).text
+
+
 def open_app(query):
     if len(query) > 120 or looks_secret(query) or any(c in query for c in "/\\;$|<>\n"):
-        return False, "Укажите только название приложения из меню."
+        return Launch(False, "Укажите только название приложения из меню.")
     try:
         apps = catalog()
     except ValueError:
         apps = None
     choices = match(query, apps or [])
     if len(choices) > 1:
-        return (
+        return Launch(
             False,
-            "Есть несколько вариантов. Выберите нужный в разделе «Пилот → Приложения».",
+            "Нашёл несколько приложений. Какое открыть?"
+            if len(choices) <= 5
+            else "Нашёл несколько приложений. Уточните название в «Пилот → Приложения».",
+            tuple(option(app) for app in choices) if len(choices) <= 5 else (),
         )
     if choices:
-        app = choices[0]
-        if start(app):
-            return True, "Передал запрос на запуск — " + app["name"] + "."
-        return False, "Приложение не запустилось. Обновите список в «Пилоте»."
+        return launch(choices[0])
     name = query.lower()
     if name in linux.APPS or name in (
         "телеграм",
@@ -274,17 +301,24 @@ def open_app(query):
         if name in ("телегу", "телега", "тг"):
             name = "телеграм"
         answer = linux.desktop("открой " + name)
-        return answer.startswith("Открываю"), answer
+        return Launch(answer.startswith("Открываю"), answer)
     if apps is None:
-        return False, "Меню приложений недоступно. Запустите jarvis-ai --diagnose."
+        return Launch(
+            False, "Меню приложений недоступно. Запустите jarvis-ai --diagnose."
+        )
     close = difflib.get_close_matches(
         normal(query), [normal(a["name"]) for a in apps], n=3, cutoff=0.6
     )
-    hints = [a["name"] for a in apps if normal(a["name"]) in close]
-    return False, "Не нашёл программу в меню. " + (
-        "Возможно, вы имели в виду " + ", ".join(hints) + "?"
-        if hints
-        else "Откройте «Пилот → Приложения» и выберите её из списка."
+    hints = [a for a in apps if normal(a["name"]) in close][:3]
+    if hints:
+        names = ", ".join(dict.fromkeys(a["name"] for a in hints))
+        return Launch(
+            False,
+            f"Точного совпадения нет. Возможно, вы имели в виду {names}?",
+            tuple(option(app) for app in hints),
+        )
+    return Launch(
+        False, "Не нашёл программу в меню. Выберите её в «Пилот → Приложения»."
     )
 
 
@@ -363,7 +397,11 @@ def handle(said, review, model, key):
             )
             task = verb + " " + body
         else:
-            return answer(open_app(name)[1])
+            result = open_app(name)
+            response = answer(result.text)
+            if result.choices:
+                response["appChoices"] = result.choices
+            return response
     elif phrase.lower() in pilot.ALIASES or re.fullmatch(
         r"(?:вставь|напечатай|найди в окне) .+", phrase, re.IGNORECASE
     ):
@@ -378,9 +416,14 @@ def handle(said, review, model, key):
         )
     steps = pilot.plan(task, model, key)
     if launch:
-        ok, message = open_app(name)
-        if not ok:
-            return answer(message)
+        result = open_app(name)
+        if not result.ok:
+            if result.choices:
+                return answer(
+                    "Сначала выберите программу в «Пилот → Приложения», "
+                    "затем повторите действие в открытом окне."
+                )
+            return answer(result.text)
         # GIO acknowledges launch before the new window is registered.
         time.sleep(0.9)
     return answer(review.submit(phrase, steps))

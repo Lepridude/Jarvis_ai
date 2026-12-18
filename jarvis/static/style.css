@@ -808,6 +808,28 @@ input[type="checkbox"] {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+#appChoices {
+  display: grid;
+  gap: 8px;
+  margin: -6px 0 20px;
+}
+#appChoices button:not(:last-child) {
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  color: #e3f8ff;
+}
+#appChoices button:hover {
+  border-color: var(--cyan);
+}
+#appChoices small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 #appList {
   max-height: 53vh;
   overflow-y: auto;
