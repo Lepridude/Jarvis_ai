@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from jarvis import (
+    appmenu,
     assistant,
     brain,
     journal,
@@ -116,6 +117,7 @@ class Sites(unittest.TestCase):
 
 
 class Actions(unittest.TestCase):
+    @patch("sys.platform", "linux")
     @patch("jarvis.brain.chat", side_effect=AssertionError)
     def test_direct(self, chat):
         for phrase, step in [
@@ -142,6 +144,7 @@ class Actions(unittest.TestCase):
         self.assertIsNone(pilot.direct("don't click Delete"))
         self.assertIsNone(pilot.direct("не нажимай кнопку да"))
 
+    @patch("sys.platform", "linux")
     @patch("jarvis.appmenu.start", return_value=True)
     @patch("jarvis.appmenu.catalog")
     def test_launch(self, catalog, start):
@@ -155,6 +158,19 @@ class Actions(unittest.TestCase):
             assistant.reply(phrase, [], brain.DEFAULT)
             start.assert_called_with(calc)
             start.reset_mock()
+
+    @patch("jarvis.appmenu.catalog", side_effect=AssertionError("unexpected GIO"))
+    def test_linux_controls_are_not_routed_to_other_desktops(self, catalog):
+        review = Mock()
+        for platform in ("darwin", "win32"):
+            with self.subTest(platform=platform), patch("sys.platform", platform):
+                for phrase in ("Покажи кнопки", "open calculator", "Закрой окно"):
+                    self.assertIsNone(
+                        appmenu.handle(phrase, review, brain.DEFAULT, None)
+                    )
+        catalog.assert_not_called()
+        review.submit.assert_not_called()
+        review.choose_close.assert_not_called()
 
     @patch("jarvis.running.time.sleep")
     @patch("jarvis.running.xclients")
