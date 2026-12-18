@@ -12,15 +12,24 @@ export function setupRoutines(call, ask, busy) {
     status = $("routineStatus");
   let items = [],
     tools = {},
+    unavailable = {},
     apps,
     removing = false;
 
-  function dirty() {
+  function updateControls(changed) {
+    const blocked = steps.querySelector("option:disabled:checked");
     removing = false;
     remove.textContent = "Удалить";
-    run.disabled = true;
-    status.textContent = "Сохраните изменения перед запуском.";
+    save.disabled = !!blocked;
+    run.disabled = changed || !!blocked;
+    if (blocked)
+      status.textContent =
+        blocked.textContent + " Замените или удалите этот шаг.";
+    else if (changed)
+      status.textContent = "Сохраните изменения перед запуском.";
+    else status.textContent = "";
   }
+  const dirty = () => updateControls(true);
   function number() {
     Array.from(steps.children).forEach((row, i) => {
       row.querySelector("select").setAttribute("aria-label", "Шаг " + (i + 1));
@@ -37,6 +46,12 @@ export function setupRoutines(call, ask, busy) {
       field = document.createElement("div");
     for (const [action, label] of Object.entries(tools))
       select.add(new Option(label, action));
+    if (!Object.hasOwn(tools, step.action)) {
+      const label = unavailable[step.action] || "Шаг недоступен.";
+      const option = new Option(label, step.action);
+      option.disabled = true;
+      select.add(option);
+    }
     select.value = step.action;
     drop.textContent = "×";
     drop.onclick = () => {
@@ -87,18 +102,16 @@ export function setupRoutines(call, ask, busy) {
     name.value = item?.name || "";
     name.readOnly = !!item;
     remove.hidden = run.hidden = !item;
-    run.disabled = false;
-    status.textContent = "";
-    remove.textContent = "Удалить";
-    removing = false;
     steps.replaceChildren();
     if (item) item.steps.forEach(append);
     else append();
+    updateControls(false);
   }
   async function refresh(data = {}) {
     const result = await call("/routines", data);
     items = result.items;
     tools = result.tools;
+    unavailable = result.unavailable || {};
     picker.replaceChildren(new Option("Новый сценарий", ""));
     for (const item of items) picker.add(new Option(item.name, item.name));
     picker.value = data.action === "save" ? data.name : "";
@@ -112,7 +125,6 @@ export function setupRoutines(call, ask, busy) {
     save.disabled = true;
     try {
       await refresh();
-      save.disabled = false;
     } catch (error) {
       status.textContent = error.message;
     }
@@ -149,7 +161,6 @@ export function setupRoutines(call, ask, busy) {
       status.textContent = "Сохранено. Скажите «Сценарий " + title + "».";
     } catch (error) {
       status.textContent = error.message;
-    } finally {
       save.disabled = false;
     }
   };

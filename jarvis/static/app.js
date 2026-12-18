@@ -86,6 +86,8 @@ async function call(path, data = {}, signal) {
   const pcm = path === "/listen" || path === "/listen-stop";
   const response = await fetch(path, {
     signal,
+    // Let the authenticated stop request finish even if this page is unloaded.
+    keepalive: path === "/task" && data.action === "stop",
     method: "POST",
     headers: {
       "X-Account": sessionStorage.getItem("jarvisSession") || "",

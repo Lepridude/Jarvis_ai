@@ -4,8 +4,8 @@ import { createTasks } from "../jarvis/static/tasks.js";
 const panel = { hidden: true };
 const elements = { "#taskBar": panel, "#taskStatus": {}, "#stopTask": {} };
 globalThis.document = { querySelector: (id) => elements[id] };
-let keydown;
-globalThis.window = { addEventListener: (_, cb) => (keydown = cb) };
+const events = {};
+globalThis.window = { addEventListener: (type, cb) => (events[type] = cb) };
 
 let count = 0,
   requests = 0,
@@ -39,7 +39,7 @@ assert.equal(requests, 0);
 
 const pending = jobs.run("/ask", {});
 await new Promise(setImmediate);
-keydown({ key: "Escape", preventDefault() {} });
+events.keydown({ key: "Escape", preventDefault() {} });
 assert.deepEqual(await pending, { cancelled: true, steps: ["1. OK"] });
 assert.equal(panel.hidden, true);
 
@@ -49,6 +49,21 @@ await jobs.listen(new Int16Array(512), 800, 20);
 for (let i = 0; i < 9; i++) await jobs.listen(new Int16Array(512), 0, 20);
 assert.equal((await listening).cancelled, true);
 assert.equal(stops, 3);
+
+// Leaving before reservation completes must not start the action.
+const reserving = jobs.run("/apps", {});
+events.pagehide();
+assert.equal((await reserving).cancelled, true);
+assert.equal(requests, 2);
+assert.equal(stops, 4);
+
+const leaving = jobs.run("/ask", {});
+await new Promise(setImmediate);
+events.pagehide();
+events.pagehide();
+assert.deepEqual(await leaving, { cancelled: true, steps: ["1. OK"] });
+events.pagehide();
+assert.equal(stops, 5);
 
 const last = jobs.run("/ask", {});
 await new Promise(setImmediate);

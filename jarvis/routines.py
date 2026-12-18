@@ -93,8 +93,10 @@ def manage(data):
                 con.execute("DELETE FROM routines WHERE name=?", (title,))
             else:
                 raise ValueError("Неизвестное действие.")
+        blocked = pilot.unavailable()
         return {
-            "tools": TOOLS,
+            "tools": {key: label for key, label in TOOLS.items() if key not in blocked},
+            "unavailable": blocked,
             "items": [
                 {"name": title, "steps": json.loads(raw)}
                 for title, raw in con.execute(

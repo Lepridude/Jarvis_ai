@@ -95,6 +95,49 @@ class Routines(unittest.TestCase):
         self.assertIn("Шаг 2 из 3", result)
         self.assertEqual(review.checked.call_count, 1)
 
+    @patch("jarvis.platforms.system_info", return_value="OK")
+    def test_focus_routine_across_sessions(self, system):
+        steps = [step("system"), step("focus")]
+        review = Mock()
+        with patch("jarvis.linux.wayland", return_value=False):
+            self.assertIn("focus", self.save(*steps)["tools"])
+        with patch("jarvis.linux.wayland", return_value=True):
+            result = routines.manage({})
+            self.assertNotIn("focus", result["tools"])
+            self.assertIn("Wayland", result["unavailable"]["focus"])
+            self.assertIn("find", result["tools"])
+            with self.assertRaisesRegex(ValueError, "Wayland"):
+                self.save(step("focus"))
+            self.assertEqual(routines.manage({})["items"][0]["steps"], steps)
+            with self.assertRaisesRegex(ValueError, "Wayland"):
+                routines.execute("утро", review)
+            system.assert_not_called()
+            review.checked.assert_not_called()
+        with patch("jarvis.linux.wayland", return_value=False):
+            review.checked.return_value = "Окно активно."
+            self.assertIn("2. Окно активно.", routines.execute("утро", review))
+            system.assert_called_once()
+
+    @patch("sys.platform", "linux")
+    @patch("jarvis.linux.wayland", return_value=True)
+    @patch(
+        "jarvis.brain.chat",
+        return_value='{"steps":[{"action":"next"},{"action":"focus"}]}',
+    )
+    def test_wayland_rejects_focus_before_review(self, chat, wayland):
+        review = Mock()
+        for phrase in (
+            "Покажи окно",
+            "Пилот, покажи окно",
+            "Пилот, смени вкладку и покажи окно",
+        ):
+            with self.subTest(phrase=phrase):
+                result = assistant.reply(phrase, [], online.ROUTER, review=review)
+                self.assertIn("Wayland", result["text"])
+        review.submit.assert_not_called()
+        chat.assert_called_once()
+        self.assertNotIn("focus", chat.call_args.kwargs["system"])
+
     @patch("jarvis.running.frames", side_effect=[[], [{"app": "Kate"}]])
     @patch("jarvis.tasks.pause")
     def test_wait_for_window(self, pause, frames):

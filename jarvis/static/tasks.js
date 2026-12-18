@@ -28,6 +28,7 @@ export function createTasks(call, cancelSpeech) {
     }
   }
   button.onclick = stop;
+  window.addEventListener("pagehide", stop);
   window.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.repeat || panel.hidden) return;
     event.preventDefault();

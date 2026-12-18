@@ -4,7 +4,7 @@ import json
 import re
 import unicodedata
 
-from . import brain, tasks
+from . import brain, linux, tasks
 from .safety import looks_secret
 
 LABELS = {
@@ -105,16 +105,23 @@ INSTRUCTIONS = """Ты составляешь план для активного
 Разрешено 1-4 действия. Для paste (составить и вставить текст в уже выбранное поле)
 и find (поиск в окне) укажи text одной строкой до 600 символов.
 Остальные действия без текста: next и previous (вкладки), zoom_in, zoom_out, down, up,
-start, end (прокрутка), focus (показать окно). Никаких команд терминала, платежей,
+start, end (прокрутка)%(focus)s. Никаких команд терминала, платежей,
 отправки сообщений, паролей, установки или удаления. Если задача невыполнима, верни {"steps":[]}.
 Не добавляй действий от себя. /no_think"""
 ERROR = "Не удалось составить допустимый план. Пример — «Пилот, найди договор»."
+
+
+def unavailable():
+    if linux.wayland():
+        return {"focus": "Действие «Показать окно» недоступно в Wayland."}
+    return {}
 
 
 def validate(steps):
     if not isinstance(steps, list) or not 1 <= len(steps) <= 4:
         raise ValueError(ERROR)
     output = []
+    blocked = unavailable()
     for step in steps:
         if not isinstance(step, dict) or set(step) - {"action", "text"}:
             raise ValueError(ERROR)
@@ -126,6 +133,8 @@ def validate(steps):
             or not isinstance(text, str)
         ):
             raise ValueError(ERROR)
+        if action in blocked:
+            raise ValueError(blocked[action])
         if (action in ("paste", "find")) != bool(text.strip()) or len(text) > 600:
             raise ValueError(ERROR)
         if any(
@@ -161,8 +170,11 @@ def plan(task, model, key=None):
             strict=True,
         )
         return validate([{"action": "paste", "text": " ".join(draft.splitlines())}])
+    instructions = INSTRUCTIONS % {
+        "focus": "" if "focus" in unavailable() else ", focus (показать окно)"
+    }
     raw = brain.chat(
-        task, [], model, key, system=INSTRUCTIONS, structured=True, strict=True
+        task, [], model, key, system=instructions, structured=True, strict=True
     )
     try:
         steps = json.loads(raw)["steps"]
