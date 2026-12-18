@@ -57,7 +57,38 @@ def applications(request):
 
 # AT-SPI is loaded only for a user-requested window action. Never forward the
 # accessibility tree, application content or titles to the model.
-ZOOM = {"zoom_in": "page.zoom-in", "zoom_out": "page.zoom-out"}
+FRAME_ACTIONS = {
+    "zoom_in": "page.zoom-in",
+    "zoom_out": "page.zoom-out",
+    "minimize": "window.minimize",
+    "maximize": "window.toggle-maximized",
+    "new_tab": "session.new-draft",
+}
+
+
+def action_id(node, names):
+    if "Action" in node.get_interfaces():
+        actions = [node.get_action_name(i) for i in range(node.get_n_actions())]
+        return next((actions.index(name) for name in names if name in actions), None)
+    return None
+
+
+def top_level(node):
+    # Some Fedora GTK 4 builds expose a top-level window as FILLER.
+    role = node.get_role()
+    return role in (A.Role.FRAME, A.Role.WINDOW, A.Role.DIALOG) or (
+        role == A.Role.FILLER and action_id(node, ("window.close",)) is not None
+    )
+
+
+def button(node):
+    if (
+        node.get_role() in (A.Role.PUSH_BUTTON, A.Role.TOGGLE_BUTTON)
+        and node.get_name()
+        and node.get_state_set().contains(A.StateType.SENSITIVE)
+    ):
+        return action_id(node, ("click", "press"))
+    return None
 
 
 def walk(root):
@@ -84,15 +115,10 @@ def eligible(node, action):
     state = node.get_state_set().contains
     if not state(A.StateType.VISIBLE) or state(A.StateType.DEFUNCT):
         return False
-    if action in ZOOM:
-        return (
-            role == A.Role.FRAME
-            and "Action" in node.get_interfaces()
-            and any(
-                node.get_action_name(i) == ZOOM[action]
-                for i in range(node.get_n_actions())
-            )
-        )
+    if action == "press":
+        return button(node) is not None
+    if action in FRAME_ACTIONS:
+        return top_level(node) and action_id(node, (FRAME_ACTIONS[action],)) is not None
     if action in ("next", "previous"):
         return (
             role == A.Role.PAGE_TAB_LIST
@@ -105,7 +131,7 @@ def eligible(node, action):
             and state(A.StateType.VERTICAL)
             and "Value" in node.get_interfaces()
         )
-    if action not in ("paste", "find") or role not in (
+    if action not in ("paste", "find", "select_all") or role not in (
         A.Role.TEXT,
         A.Role.ENTRY,
         A.Role.DOCUMENT_TEXT,
@@ -113,7 +139,7 @@ def eligible(node, action):
         return False
     features = node.get_interfaces()
     return "Text" in features and (
-        action == "find"
+        action in ("find", "select_all")
         or (
             "EditableText" in features
             and state(A.StateType.EDITABLE)
@@ -142,11 +168,7 @@ def targets(request):
                 continue
             for j in range(min(24, app.get_child_count())):
                 frame = app.get_child_at_index(j)
-                if not frame or frame.get_role() not in (
-                    A.Role.FRAME,
-                    A.Role.WINDOW,
-                    A.Role.DIALOG,
-                ):
+                if not frame or not top_level(frame):
                     continue
                 title = frame.get_name() or name
                 for index, node in enumerate(walk(frame)):
@@ -164,12 +186,16 @@ def targets(request):
                                 title,
                                 node.path,
                                 label,
+                                int(node.get_role()),
+                                action,
                             ]
                             yield (
                                 node,
                                 {
                                     "key": identity,
-                                    "label": f"{title[:95]}  ·  {label[:45]}  ·  №{index + 1}",
+                                    "name": label,
+                                    "app": name,
+                                    "label": f"{label[:60]}  ·  {name[:48]}  ·  {title[:95]}  ·  №{index + 1}",
                                 },
                             )
                     except GLib.Error:
@@ -181,6 +207,21 @@ def targets(request):
 def perform(node, action, text):
     if not eligible(node, action):
         return "Поле стало недоступно. Повторите команду."
+    if action == "press":
+        idx = button(node)
+        if idx is not None and node.do_action(idx):
+            return "Запрос на нажатие передан. Проверьте результат в приложении."
+        return "Приложение отклонило нажатие."
+    if action == "select_all":
+        size = node.get_character_count()
+        if not size:
+            return "В выбранном поле нет текста."
+        ok = (
+            node.set_selection(0, 0, size)
+            if node.get_n_selections()
+            else node.add_selection(0, size)
+        )
+        return "Текст выделен." if ok else "Приложение не разрешило выделение."
     if action == "paste":
         offset = node.get_caret_offset()
         if offset < 0 or offset > node.get_character_count() or node.get_n_selections():
@@ -205,14 +246,11 @@ def perform(node, action, text):
         if ok:
             return "Нашёл и выделил первое совпадение."
         return "Совпадение найдено, но приложение не разрешило выделение."
-    if action in ZOOM:
-        for i in range(node.get_n_actions()):
-            if node.get_action_name(i) == ZOOM[action]:
-                return (
-                    "Запрос на изменение масштаба передан."
-                    if node.do_action(i)
-                    else "Приложение отклонило изменение масштаба."
-                )
+    if action in FRAME_ACTIONS:
+        idx = action_id(node, (FRAME_ACTIONS[action],))
+        if idx is not None and node.do_action(idx):
+            return "Запрос передан окну. Проверьте результат."
+        return "Приложение отклонило действие."
     if action in ("next", "previous"):
         count = node.get_child_count()
         for i in range(count):
@@ -252,21 +290,12 @@ def frames(skip):
                 frame = app.get_child_at_index(j)
                 if (
                     not frame
-                    or frame.get_role() != A.Role.FRAME
+                    or not top_level(frame)
                     or not frame.get_state_set().contains(A.StateType.VISIBLE)
                 ):
                     continue
                 title = frame.get_name() or name
-                action = None
-                if "Action" in frame.get_interfaces():
-                    action = next(
-                        (
-                            k
-                            for k in range(frame.get_n_actions())
-                            if frame.get_action_name(k) == "window.close"
-                        ),
-                        None,
-                    )
+                action = action_id(frame, ("window.close", "win.close"))
                 yield (
                     frame,
                     action,

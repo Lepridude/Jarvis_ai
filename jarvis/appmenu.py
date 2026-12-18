@@ -15,10 +15,13 @@ from .safety import looks_secret
 
 BRIDGE = Path(__file__).with_name("gnome_bridge.py")
 NAMES = {
-    "org.gnome.TextEditor gnome-text-editor kate kwrite gedit mousepad xed": "редактор|текстовый редактор|блокнот",
-    "org.gnome.Calculator gnome-calculator kcalc kalk": "калькулятор|кальк",
-    "org.gnome.Nautilus dolphin thunar nemo": "файлы|файловый менеджер|проводник|домашнюю папку",
-    "org.telegram.desktop telegramdesktop telegram": "телега|телегу|телеграм|телеграмм|телеграм десктоп|тг|telegram",
+    "google-chrome google-chrome-stable chrome": "хром|гугл хром|кроум|кром|google chrome|chrome",
+    "chromium chromium-browser": "хромиум|chromium",
+    "firefox firefox-esr": "фаерфокс|файрфокс|мазилу|firefox",
+    "org.gnome.TextEditor gnome-text-editor kate kwrite gedit mousepad xed": "editor|text editor|редактор|текстовый редактор|блокнот",
+    "org.gnome.Calculator gnome-calculator kcalc kalk": "calculator|калькулятор|кальк",
+    "org.gnome.Nautilus dolphin thunar nemo": "files|file manager|файлы|файловый менеджер|проводник|домашнюю папку",
+    "org.telegram.desktop telegramdesktop telegram telegram-desktop": "телега|телегу|телеграм|телеграмм|телеграм десктоп|тг|telegram",
     "discord": "дискорд|дис корд",
     "vesktop": "весктоп",
     "steam": "стим|стем|стима|стим клиент",
@@ -26,8 +29,8 @@ NAMES = {
     "code com.visualstudio.code code-oss": "vs code|вс код|ви эс код|висуал студио код|вижуал студио код|визуал студио код|visual studio code",
     "codium": "вс кодиум",
     "obsstudio obs": "обс|о би эс|обс студио|obs",
-    "org.gnome.Ptyxis org.gnome.Console konsole gnome-terminal kitty alacritty": "терминал|консоль",
-    "org.gnome.Settings systemsettings gnome-control-center": "настройки|настройки системы|параметры системы",
+    "org.gnome.Ptyxis org.gnome.Console konsole gnome-terminal kitty alacritty": "terminal|терминал|консоль",
+    "org.gnome.Settings systemsettings gnome-control-center": "settings|настройки|настройки системы|параметры системы",
     "org.gnome.Software plasma-discover": "магазин приложений|центр приложений",
     "org.gnome.SystemMonitor plasma-systemmonitor": "диспетчер задач|системный монитор",
     "libreoffice-writer": "ворд|либре офис райтер|writer",
@@ -44,6 +47,10 @@ NAMES = {
     "whatsapp": "ватсап|вотсап",
 }
 LIST = {
+    "list apps",
+    "show apps",
+    "show applications",
+    "list applications",
     "приложения",
     "мои приложения",
     "покажи приложения",
@@ -284,6 +291,28 @@ def open_app(query):
 def handle(said, review, model, key):
     if not sys.platform.startswith("linux"):
         return None
+    said = re.sub(
+        r"^(?:please[ ,]+)?(?:open|launch|start)(?: the)?(?: app| application)? ",
+        "открой ",
+        said,
+        flags=re.IGNORECASE,
+    )
+    said = re.sub(
+        r"^(?:please[ ,]+)?(?:paste|type)(?: text)? ",
+        "вставь ",
+        said,
+        flags=re.IGNORECASE,
+    )
+    said = re.sub(
+        r"^(?:please[ ,]+)?find in (?:the )?window ",
+        "найди в окне ",
+        said,
+        flags=re.IGNORECASE,
+    )
+    if said.casefold().startswith("открой "):
+        said = re.sub(
+            r" and (?:paste|type) ", " и вставь ", said, count=1, flags=re.IGNORECASE
+        )
     command = web.clean(said)
     # Punctuation and consecutive spaces in a literal insertion are significant.
     if re.search(r"\b(?:вставь|напечатай|напиши)\s+", said, re.IGNORECASE):
@@ -304,6 +333,12 @@ def handle(said, review, model, key):
         "проверь обновления программ",
     ):
         return answer(updates.system_updates())
+    if steps := pilot.direct(phrase):
+        if review is None:
+            return answer(
+                "Для выбора элемента и подтверждения откройте приложение Джарвис."
+            )
+        return answer(review.submit(phrase, steps))
     if result := running.handle(phrase, review):
         return answer(result)
     if phrase.lower() in LIST:

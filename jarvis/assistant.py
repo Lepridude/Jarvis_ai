@@ -4,7 +4,7 @@ import re
 import sys
 from datetime import datetime
 
-from . import appmenu, brain, journal, online, pilot, storage, web
+from . import appmenu, brain, journal, online, pilot, speech, storage, web
 from .calculator import calculate
 from .files import find_files
 from .linux import legacy_steps, sequence
@@ -16,7 +16,11 @@ HELP = """Попробуйте сказать или написать
 • Который час? / Какая сегодня дата? / Состояние системы / Диагностика Джарвиса
 • Посчитай (42 + 8) * 2
 • Открой калькулятор / редактор / файлы / браузер / Телеграм (Linux)
+• Включи Chrome / Открой сайт пример.рф / Open docs.python.org in Firefox
 • Открой Хром и вбей ютюб / Открой YouTube в Firefox
+• Покажи кнопки / Нажми кнопку 7 / Выдели всё / Сверни окно / Новая вкладка
+• Open calculator / Show buttons / Click button 7 / Close calculator
+• Закрой окно — выбор окна с подтверждением
 • Найди в интернете новости Fedora / Найди на ютубе уроки Python
 • Проверь интернет / Узнай в интернете про Луну (Википедия)
 • Покажи приложения / Запусти Дискорд / Открой настройки (Linux)
@@ -87,6 +91,8 @@ def instant(said, weather=None):
     if cmd in ("", "привет", "здравствуй", "ты здесь"):
         return "Я на связи. Чем помочь?"
     if web.clean(cmd) in (
+        "help",
+        "what can you do",
         "помощь",
         "команды",
         "что ты умеешь",
@@ -96,6 +102,8 @@ def instant(said, weather=None):
     ):
         return HELP
     if cmd in (
+        "what time is it",
+        "what is the time",
         "время",
         "сколько времени",
         "который час",
@@ -258,7 +266,42 @@ def route(text, history, model, weather, key, review, profile=None):
     ):
         return {"source": "Интернет", "text": web.connection()}
     if target := web.parse(said):
+        if (
+            target.site == "поиск сайта в Google"
+            and review
+            and not review.confirm(
+                "Точный адрес неизвестен. Передать название сайта в Google?\n" + said,
+                "Найти сайт",
+            )
+        ):
+            return {"source": "Браузер", "private": True, "text": "Поиск отменён."}
+        if (
+            re.search(r" (?:точка|dot) ", said, re.IGNORECASE)
+            and review
+            and not review.confirm(
+                "Проверьте адрес перед открытием.\n" + target.url, "Открыть сайт"
+            )
+        ):
+            return {"source": "Браузер", "private": True, "text": "Открытие отменено."}
         return web.navigate(target)
+    if (
+        not re.search(r" (?:вставь|напечатай|paste|type) ", command, re.IGNORECASE)
+        and re.match(
+            rf"^(?:{web.OPEN}) ",
+            command,
+            re.IGNORECASE,
+        )
+        and re.search(
+            r"(?:\b\w+://|\b(?:javascript|file|data):|\s(?:сайт|website) )",
+            command,
+            re.IGNORECASE,
+        )
+    ):
+        return {
+            "source": "Браузер",
+            "private": True,
+            "text": "Проверьте адрес. Укажите домен или ссылку HTTP или HTTPS без логина и пароля.",
+        }
     if result := appmenu.handle(said, review, model, key):
         return result
     if match := re.fullmatch(
@@ -321,13 +364,16 @@ def route(text, history, model, weather, key, review, profile=None):
             )
         )
         return {"text": result, "source": "Команда", "private": private}
+    system = journal.prompt(profile) if model != online.ROUTER else brain.SYSTEM
+    if speech.is_english(said):
+        system = system.replace("по-русски", "на английском")
     return {
         "text": brain.dialogue(
             said,
             history,
             model,
             key,
-            system=journal.prompt(profile) if model != online.ROUTER else brain.SYSTEM,
+            system=system,
         ),
         "source": model,
         "conversation": True,

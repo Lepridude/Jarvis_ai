@@ -1,6 +1,7 @@
-"""Offline Russian speech. Downloads only run during explicit setup."""
+"""Offline Russian and English recognition. Models install only on request."""
 
 import hashlib
+import http.client
 import json
 import re
 import shutil
@@ -15,51 +16,131 @@ from .storage import data_dir
 
 NAME = "vosk-model-small-ru-0.22"
 SHA = "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4"
+MODELS = {
+    "ru": (NAME, SHA),
+    "en": (
+        "vosk-model-small-en-us-0.15",
+        "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+    ),
+}
 lock = threading.Lock()
+download = threading.Lock()
 
 
-def install():
+def ready(lang):
+    return (data_dir() / MODELS[lang][0] / "am/final.mdl").is_file()
+
+
+def install(lang="ru"):
+    name, digest = MODELS[lang]
     folder = data_dir()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if (folder / NAME / "am/final.mdl").is_file():
-        return
-    print("Скачиваю русскую модель Vosk…")
-    with TemporaryDirectory(dir=folder) as temp:
-        path = Path(temp) / "ru.zip"
-        with (
-            trusted("alphacephei.com", f"/vosk/models/{NAME}.zip", timeout=90) as r,
-            path.open("wb") as out,
-        ):
-            shutil.copyfileobj(r, out)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != SHA:
-            raise RuntimeError("Не совпала контрольная сумма модели Vosk.")
-        with ZipFile(path) as archive:
-            archive.extractall(temp)
-        (Path(temp) / NAME).rename(folder / NAME)
+    with download:
+        if ready(lang):
+            return
+        print("Скачиваю модель Vosk", name)
+        with TemporaryDirectory(dir=folder) as temp:
+            path = Path(temp) / "model.zip"
+            with (
+                trusted("alphacephei.com", f"/vosk/models/{name}.zip", timeout=90) as r,
+                path.open("wb") as out,
+            ):
+                shutil.copyfileobj(r, out, length=262144)
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                raise ValueError("Не совпала контрольная сумма модели Vosk.")
+            with ZipFile(path) as archive:
+                archive.extractall(temp)
+            (Path(temp) / name).rename(folder / name)
 
 
-@lru_cache(maxsize=1)
-def model():
+@lru_cache(maxsize=2)
+def model(lang="ru"):
     import vosk
 
     vosk.SetLogLevel(-1)
-    return vosk.Model(str(data_dir() / NAME))
+    return vosk.Model(str(data_dir() / MODELS[lang][0]))
 
 
-def recognize(pcm):
+def decode(pcm, lang):
     from vosk import KaldiRecognizer
 
-    if not pcm or len(pcm) % 2:
-        raise ValueError("Неверный формат аудио")
+    rec = KaldiRecognizer(model(lang), 16000)
+    rec.SetWords(True)
+    words = []
+    for i in range(0, len(pcm), 8000):
+        if rec.AcceptWaveform(pcm[i : i + 8000]):
+            words.extend(json.loads(rec.Result()).get("result", []))
+    words.extend(json.loads(rec.FinalResult()).get("result", []))
+    return words
+
+
+def transcript(words):
+    return " ".join(word["word"] for word in words)
+
+
+def confidence(words):
+    return sum(word["conf"] for word in words) / max(1, len(words))
+
+
+# Combine only a short launch/close imperative with a confidently heard app.
+# Never rewrite free dictation, pasted content or the body of a search.
+APPS = {
+    "chrome",
+    "chromium",
+    "firefox",
+    "telegram",
+    "steam",
+    "discord",
+    "spotify",
+    "calculator",
+    "terminal",
+    "youtube",
+    "google",
+    "blender",
+    "brave",
+    "zoom",
+}
+RU = r"^(?:(?:джарвис|джервис|помощник) )?(?:включи|открой|закрой|запусти) "
+EN = r"^(?:jarvis|open|launch|start|visit|go to|close|quit|show|click|search|scroll|paste|select|next|previous|zoom|what|where|who|when|how|why|please|stop chat|do not|don't)\b"
+
+
+def choose(ru, en):
+    russian, english = transcript(ru), transcript(en)
+    if russian.startswith("не "):
+        return russian
+    if re.match(r"^(?:do not|don't|never)\b", english) and confidence(en) > 0.8:
+        return english
+    if head := re.match(RU, russian):
+        if (
+            en
+            and en[-1]["word"] in APPS
+            and en[-1]["conf"] >= 0.88
+            and len(russian[head.end() :].split()) <= 2
+            and ru[-1]["conf"] < 0.84
+            and abs(ru[-1]["end"] - en[-1]["end"]) < 0.35
+        ):
+            return head[0] + en[-1]["word"]
+        return russian
+    if re.match(
+        r"^(?:джарвис|джервис|джар вис|джарвиз|помощник[а]?|покажи|вставь|найди|нажми|перейди|прокрути|погода|посчитай|напомни|который|сколько|стоп чат)\b",
+        russian,
+    ):
+        return russian
+    if re.match(EN, english) and confidence(en) >= 0.65:
+        return english
+    return english if confidence(en) > confidence(ru) + 0.13 else russian
+
+
+def recognize(pcm, language="auto"):
+    if not pcm or len(pcm) % 2 or language not in ("auto", "ru", "en"):
+        raise ValueError("Неверный формат аудио или язык.")
     with lock:
-        rec = KaldiRecognizer(model(), 16000)
-        parts = []
-        for i in range(0, len(pcm), 8000):
-            if rec.AcceptWaveform(pcm[i : i + 8000]):
-                parts.append(json.loads(rec.Result())["text"])
-        parts.append(json.loads(rec.FinalResult())["text"])
-        text = " ".join(parts).strip()
-        # Vosk sometimes inflects the wake word even before a direct command.
+        if language == "auto" and ready("en"):
+            text = choose(decode(pcm, "ru"), decode(pcm, "en"))
+        else:
+            text = transcript(
+                decode(pcm, "en" if language == "en" and ready("en") else "ru")
+            )
         return re.sub(
             r"^помощника (?=который час|сколько времени|открой|напомни|посчитай|какая погода)",
             "помощник ",
@@ -70,4 +151,8 @@ def recognize(pcm):
 if __name__ == "__main__":
     install()
     model()
+    try:
+        install("en")
+    except (OSError, ValueError, http.client.HTTPException):
+        print("Английскую речь можно добавить позже в настройках.")
     print("Распознавание речи готово.")

@@ -1,6 +1,7 @@
 """Local desktop server for Jarvis AI."""
 
 import argparse
+import http.client
 import importlib.util
 import json
 import os
@@ -118,7 +119,9 @@ class Handler(BaseHTTPRequestHandler):
             account, weather = session
             storage.account.set(account)
             if self.path == "/listen":
-                return self.send({"text": voice.recognize(raw)})
+                return self.send(
+                    {"text": voice.recognize(raw, journal.profile()["language"])}
+                )
             data = json.loads(raw)
             if not isinstance(data, dict):
                 return self.send({}, 400)
@@ -171,9 +174,22 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 except ValueError as exc:
                     return self.send({"error": str(exc)}, 400)
+            if self.path == "/recognition":
+                try:
+                    voice.install("en")
+                    return self.send({"english": voice.ready("en")})
+                except (ValueError, OSError, http.client.HTTPException):
+                    return self.send(
+                        {
+                            "error": "Не удалось скачать английскую модель Vosk. Проверьте сеть."
+                        },
+                        400,
+                    )
             if self.path == "/speech":
                 try:
-                    speech.configure(data.get("voice"), data.get("speed"))
+                    speech.configure(
+                        data.get("voice"), data.get("speed"), data.get("english", "")
+                    )
                     return self.send(speech.status())
                 except ValueError as exc:
                     return self.send({"error": str(exc)}, 400)
@@ -199,6 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                         "available": status["available"],
                         "tts": sound["system"] or sound["voice"] in sound["installed"],
                         "speech": sound,
+                        "english": voice.ready("en"),
                         "stt": bool(
                             importlib.util.find_spec("vosk")
                             and (
@@ -327,6 +344,10 @@ def main():
                 f"ОЗУ {status['ram']} ГБ · Автовыбор {status['auto']} · Рекомендация {status['recommended']}"
             )
         print(status["detail"])
+        print(
+            "Языки Vosk —",
+            ", ".join(lang for lang in voice.MODELS if voice.ready(lang)) or "нет",
+        )
         print("Локальные модели —", ", ".join(status["available"]) or "нет")
         print(
             "Нейроголоса —",

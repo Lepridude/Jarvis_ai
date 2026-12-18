@@ -148,7 +148,7 @@ def manual(view, task, steps):
         )
 
     dialog = QMessageBox(view)
-    dialog.setWindowTitle("Джарвис · Wayland")
+    dialog.setWindowTitle("Джарвис · Выбор действия")
     dialog.setTextFormat(Qt.TextFormat.PlainText)
     cancel = dialog.addButton("Отмена", QMessageBox.ButtonRole.RejectRole)
     dialog.setDefaultButton(cancel)
@@ -187,7 +187,7 @@ def manual(view, task, steps):
 def choose_field(view, task, step, targets):
     action, text = step
     dialog = QDialog(view)
-    dialog.setWindowTitle("Джарвис · Wayland")
+    dialog.setWindowTitle("Джарвис · Выбор действия")
     dialog.resize(540, 335)
     layout = QVBoxLayout(dialog)
     layout.addWidget(
@@ -206,8 +206,33 @@ def choose_field(view, task, step, targets):
         if action == "find"
         else "Действие будет выполнено только в выбранном элементе."
     )
+    if action == "press":
+        detail = (
+            "Нажатие может изменить данные. Проверьте приложение и надпись на кнопке."
+        )
+        picker.currentIndexChanged.connect(
+            lambda i: (
+                preview.setPlainText(
+                    task
+                    + "\n\n"
+                    + detail
+                    + "\n\n"
+                    + targets[i]["app"]
+                    + " — "
+                    + targets[i]["name"]
+                )
+                if i >= 0
+                else None
+            )
+        )
     preview.setPlainText(
-        task + "\n\n" + pilot.LABELS[action] + "\n" + text + "\n\n" + detail
+        task
+        + "\n\n"
+        + (pilot.LABELS | pilot.DIRECT)[action]
+        + "\n"
+        + text
+        + "\n\n"
+        + detail
     )
     layout.addWidget(preview)
     buttons = QDialogButtonBox()
@@ -275,13 +300,28 @@ class Review(QObject):
         try:
             job = {"task": task, "steps": steps, "done": threading.Event()}
             while True:
-                if linux.wayland() and len(steps) == 1:
+                if len(steps) == 1 and (linux.wayland() or steps[0][0] in pilot.DIRECT):
                     try:
                         job["targets"] = appmenu.call(
                             "targets", action=steps[0][0], skip=os.getpid()
                         )
                     except ValueError:
                         job["targets"] = []
+                    action, text = steps[0]
+                    if action == "press" and text:
+                        job["targets"] = [
+                            t
+                            for t in job["targets"]
+                            if t["name"].strip().casefold() == text.casefold()
+                        ]
+                        if not job["targets"]:
+                            raise ValueError(
+                                "Кнопку с таким названием не вижу. Скажите «Покажи кнопки» и выберите её из списка."
+                            )
+                    if action in pilot.DIRECT and not job["targets"]:
+                        raise ValueError(
+                            "Программы не предоставили подходящий элемент через AT-SPI. Откройте нужное окно и повторите запрос."
+                        )
                 job["done"].clear()
                 self.requested.emit(job)
                 job["done"].wait()
@@ -360,7 +400,7 @@ class Review(QObject):
                 dialog.deleteLater()
                 return
             steps = job["steps"]
-            if linux.wayland():
+            if linux.wayland() or job.get("targets"):
                 if job.get("targets"):
                     selected = choose_field(
                         self.view, job["task"], steps[0], job["targets"]

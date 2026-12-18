@@ -1,5 +1,5 @@
 Name: jarvis-ai
-Version: 0.9.0
+Version: 0.10.0
 Release: 1
 Summary: Russian desktop voice assistant with local and online chat
 License: Apache-2.0
@@ -21,7 +21,7 @@ Recommends: wireplumber
 
 %description
 Russian assistant for Fedora Workstation and KDE Plasma. Downloads Qt and
-the local Russian speech model into a per-user environment after confirmation.
+local Russian and English speech models into a per-user environment after confirmation.
 
 %prep
 %setup -q
@@ -40,6 +40,9 @@ sed -i '1c#!/usr/bin/python3.13' "%{buildroot}/usr/lib/jarvis-ai/launcher.py"
 /usr/share/doc/jarvis-ai
 
 %changelog
+* Fri Dec 18 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.10.0-1
+- Bilingual recognition, additional voices, web URLs and reviewed window controls
+
 * Fri Dec 18 2026 Lepridude <270723478+Lepridude@users.noreply.github.com> - 0.9.0-1
 - Voice interruption, desktop actions, auto model selection, local accounts and updates
 

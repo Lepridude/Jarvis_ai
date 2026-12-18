@@ -352,15 +352,30 @@
         голосовом чате</label
       >
       <p id="voiceInfo">
-        Произнесите «Джарвис» или «Помощник» и команду одной фразой. Микрофон
-        активен, пока открыт диалог с включённым режимом.
+        Произнесите «Джарвис», «Помощник» или «Jarvis» и команду одной фразой.
+        Микрофон активен, пока открыт диалог с включённым режимом.
       </p>
+      <label for="speechLanguage">Язык распознавания</label>
+      <select id="speechLanguage">
+        <option value="auto">Авто · русский и английский</option>
+        <option value="ru">Русский</option>
+        <option value="en">English</option>
+      </select>
+      <p id="languageInfo" role="status"></p>
+      <button id="getEnglish" hidden>Добавить английский · 40 МБ</button>
       <section id="speechOptions" hidden>
-        <label for="speaker">Голос Джарвиса</label>
+        <label for="speaker">Голос на русском</label>
         <select id="speaker">
           <option value="dmitri">Дмитрий · нейроголос</option>
           <option value="denis">Денис · нейроголос</option>
+          <option value="ruslan">Руслан · нейроголос</option>
           <option value="system">eSpeak NG · системный</option>
+        </select>
+        <label for="englishVoice">Голос для ответов на английском</label>
+        <select id="englishVoice">
+          <option value="">Основной голос</option>
+          <option value="alba">Alba · британский</option>
+          <option value="ryan">Ryan · американский</option>
         </select>
         <label for="tempo">Темп нейроголоса</label>
         <select id="tempo">
@@ -399,10 +414,16 @@
         <div class="examples">
           <button data-task="Какие программы открыты?">
             Список открытых программ</button
-          ><button data-task="Закрой ">Закрыть окно</button>
+          ><button data-task="Покажи кнопки">Выбрать кнопку</button>
+          <button data-task="Выдели всё">Выделить всё</button>
+          <button data-task="Закрой окно">Закрыть окно</button>
         </div>
         <p>
-          Скажите «Открой Телеграм» или «Открой редактор и вставь Добрый день».
+          <span
+            >«Включи Chrome», «Open calculator», «Нажми кнопку Семь» или «Close
+            Firefox». Для кнопок и закрытия выберите цель и подтвердите
+            действие.</span
+          >
         </p>
       </section>
       <p id="pilotGuide">
@@ -421,6 +442,10 @@
         в X11.
       </p>
       <strong>Интернет</strong>
+      <p>
+        Скажите «Открой сайт пример точка рф» или укажите адрес, например «Open
+        docs.python.org in Chrome».
+      </p>
       <p>
         Выберите команду, при необходимости допишите запрос и нажмите
         «Отправить».

@@ -58,7 +58,7 @@ def first_run(target, root):
         box,
         wraplength=390,
         justify="left",
-        text="Для окна и голосового чата нужно скачать Qt, Vosk и Piper из PyPI, модели речи с alphacephei.com и Hugging Face (около 450 МБ). Файлы установятся в личную папку. Ollama устанавливается отдельно.",
+        text="Для окна и голосового чата нужно скачать Qt, Vosk и Piper из PyPI, модели речи с alphacephei.com и Hugging Face (около 490 МБ). Файлы установятся в личную папку. Ollama устанавливается отдельно.",
     )
     label.pack(pady=18)
     progress = ttk.Progressbar(box, mode="indeterminate", length=390)
@@ -118,6 +118,10 @@ def main():
     if args == ["--setup"]:
         if not (target / "ready").exists():
             install(target, root, sys.stdout)
+        else:
+            subprocess.run(
+                [str(target / "bin/python"), "-m", "jarvis.voice"], check=True, cwd=root
+            )
         print("Джарвис готов. Запустите jarvis-ai.")
         return
     if not (target / "ready").exists():

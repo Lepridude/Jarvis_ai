@@ -27,7 +27,23 @@ VOICES = {
         "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
         "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb",
     ),
+    "ryan": (
+        "Ryan",
+        "33b53106e049f68a51f014e4fa10bf5a04e0f7d6668692dc05228cc4554c1d71",
+        "d29061675e660113d51f81650e922134d94cab750271f9ce2bcb05121f925a60",
+    ),
+    "alba": (
+        "Alba",
+        "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
+        "ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b",
+    ),
+    "ruslan": (
+        "Руслан",
+        "0e1ca670683224328d07a6b28d45295dd00de18f50d4b94b62882b8e39681ffa",
+        "430d08ebafe33b6d187a7d7918517b9ab410534230d426db94452b32ebb13de1",
+    ),
 }
+ENGLISH = {"alba": "en_GB", "ryan": "en_US"}
 SPEED = {"normal": "1.03", "slow": "1.14", "fast": "0.92"}
 _lock = threading.Lock()
 _play = threading.Lock()
@@ -47,7 +63,7 @@ def folder():
 def model(name):
     if not isinstance(name, str) or name not in VOICES:
         raise ValueError("Неизвестный голос.")
-    return folder() / f"ru_RU-{name}-medium.onnx"
+    return folder() / f"{ENGLISH.get(name, 'ru_RU')}-{name}-medium.onnx"
 
 
 def installed(name):
@@ -55,25 +71,35 @@ def installed(name):
     return path.is_file() and path.with_suffix(".onnx.json").is_file()
 
 
-def preferences():
+def settings():
     try:
         data = json.loads(
             (storage.account_dir() / "speech.json").read_text(encoding="utf-8")
         )
-        if data["voice"] in (*VOICES, "system") and data["speed"] in SPEED:
-            return data["voice"], data["speed"]
+        if (
+            data["voice"] in (*VOICES, "system")
+            and data["voice"] not in ENGLISH
+            and data["speed"] in SPEED
+            and data.get("english", "") in (*ENGLISH, "")
+        ):
+            return data["voice"], data["speed"], data.get("english", "")
     except (OSError, ValueError, TypeError, KeyError):
         pass
-    return "dmitri", "normal"
+    return "dmitri", "normal", ""
+
+
+def preferences():
+    return settings()[:2]
 
 
 def status():
-    name, speed = preferences()
+    name, speed, english = settings()
     ready = [key for key in VOICES if installed(key)] if supported() else []
     return {
         "voice": name,
         "speed": speed,
         "installed": ready,
+        "english": english,
         "supported": supported(),
         "system": platforms.has_voice(),
     }
@@ -103,7 +129,8 @@ def install(name):
         if installed(name):
             return
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        base = f"https://huggingface.co/rhasspy/piper-voices/resolve/{REVISION}/ru/ru_RU/{name}/medium/"
+        locale = ENGLISH.get(name, "ru_RU")
+        base = f"https://huggingface.co/rhasspy/piper-voices/resolve/{REVISION}/{locale[:2]}/{locale}/{name}/medium/"
         with tempfile.TemporaryDirectory(dir=path.parent) as temp:
             for suffix, digest, limit in [
                 (".json", VOICES[name][2], 100_000),
@@ -130,17 +157,23 @@ def install(name):
                 )
 
 
-def configure(name, speed):
+def configure(name, speed, english=""):
     if (
         not isinstance(name, str)
         or name not in (*VOICES, "system")
+        or name in ENGLISH
+        or not isinstance(english, str)
+        or english not in (*ENGLISH, "")
         or not isinstance(speed, str)
         or speed not in SPEED
     ):
         raise ValueError("Проверьте голос и темп.")
-    if name != "system":
+    if name != "system" or english:
         try:
-            install(name)
+            if name != "system":
+                install(name)
+            if english:
+                install(english)
         except (OSError, http.client.HTTPException) as exc:
             raise ValueError(
                 "Не удалось скачать голос с Hugging Face. Проверьте сеть и повторите."
@@ -150,7 +183,7 @@ def configure(name, speed):
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         path = os.path.join(tmp, "speech.json")
         with open(path, "w", encoding="utf-8") as file:
-            json.dump({"voice": name, "speed": speed}, file)
+            json.dump({"voice": name, "english": english, "speed": speed}, file)
         os.replace(path, root / "speech.json")
 
 
@@ -164,8 +197,20 @@ def spoken(text):
     return " ".join(text.split())[:1500]
 
 
+def is_english(text):
+    return bool(re.search(r"[a-zA-Z]", text) and not re.search(r"[а-яёА-ЯЁ]", text))
+
+
+def spoken_en(text):
+    text = re.sub(r"\x60{3}.*?\x60{3}", " Code in chat. ", text, flags=re.DOTALL)
+    text = re.sub(r"https?://\S+", " Link in chat. ", text)
+    return " ".join(re.sub(r"[\x60*#_•]+", " ", text).split())[:1500]
+
+
 def render(text):
-    name, speed = preferences()
+    name, speed, english = settings()
+    if english and is_english(text):
+        name = english
     if name == "system" or not supported() or not installed(name):
         return platforms.synthesize(text)
     with _play:
@@ -187,7 +232,9 @@ def render(text):
                 "-f",
                 "-",
             ],
-            input=spoken(text).encode("utf-8"),
+            input=(spoken_en(text) if name in ENGLISH else spoken(text)).encode(
+                "utf-8"
+            ),
             capture_output=True,
             check=True,
             timeout=100,

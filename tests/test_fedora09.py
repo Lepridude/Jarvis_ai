@@ -186,7 +186,8 @@ class Updates(unittest.TestCase):
     @patch("jarvis.updates.download")
     def test_manifest(self, source):
         for value, newer in [
-            ("0.10.0", True),
+            (f"{updates.version(updates.VERSION)[0] + 1}.0.0", True),
+            ("0.9.0", False),
             ("0.8.0", False),
             (updates.VERSION, False),
         ]:

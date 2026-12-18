@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import online
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 ROOT = "/Lepridude/Jarvis_ai/main/dist/"
 RPM = "jarvis-ai-x86_64.rpm"
 LOCK = threading.Lock()

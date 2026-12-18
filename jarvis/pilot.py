@@ -20,7 +20,76 @@ LABELS = {
     "end": "В конец документа",
     "focus": "Показать окно",
 }
+# These additional actions require a direct request, never a generated plan.
+DIRECT = {
+    "press": "Нажать кнопку",
+    "select_all": "Выделить весь текст",
+    "minimize": "Свернуть окно",
+    "maximize": "Переключить развёрнутое окно",
+    "new_tab": "Создать вкладку редактора",
+}
+DIRECT_COMMANDS = {
+    "покажи кнопки": "press",
+    "список кнопок": "press",
+    "show buttons": "press",
+    "list buttons": "press",
+    "выдели всё": "select_all",
+    "выдели все": "select_all",
+    "select all": "select_all",
+    "сверни окно": "minimize",
+    "minimize window": "minimize",
+    "переключи размер окна": "maximize",
+    "toggle maximize": "maximize",
+    "новая вкладка": "new_tab",
+    "new tab": "new_tab",
+    "создай вкладку": "new_tab",
+}
+DIGITS = (
+    "ноль zero",
+    "один one",
+    "два two",
+    "три three",
+    "четыре four",
+    "пять five",
+    "шесть six",
+    "семь seven",
+    "восемь eight",
+    "девять nine",
+)
+
+
+def direct(phrase):
+    if action := DIRECT_COMMANDS.get(phrase.casefold()):
+        return ((action, ""),)
+    if match := re.fullmatch(
+        r"(?:нажми(?: на)?(?: кнопку)?|click(?: the)?(?: button)?|press button) (.+)",
+        phrase,
+        re.IGNORECASE,
+    ):
+        label = match[1].strip(' «»"')
+        if (
+            not label
+            or len(label) > 100
+            or not label.isprintable()
+            or looks_secret(label)
+        ):
+            raise ValueError("Укажите короткое название кнопки без личных данных.")
+        for n, names in enumerate(DIGITS):
+            if label.casefold() in names.split():
+                label = str(n)
+        return (("press", label),)
+    return None
+
+
 ALIASES = {
+    "next tab": "next",
+    "previous tab": "previous",
+    "zoom in": "zoom_in",
+    "zoom out": "zoom_out",
+    "scroll down": "down",
+    "scroll up": "up",
+    "go to top": "start",
+    "go to bottom": "end",
     "следующая вкладка": "next",
     "предыдущая вкладка": "previous",
     "увеличь масштаб": "zoom_in",

@@ -225,34 +225,46 @@ let refreshing = false,
   configured = false,
   lastCheck = 0;
 const speaker = $("#speaker"),
+  englishVoice = $("#englishVoice"),
   tempo = $("#tempo"),
   preview = $("#preview");
 function speechHint() {
   const system = speaker.value === "system";
-  const missing = !system && !info.speech.installed.includes(speaker.value);
-  tempo.disabled = system;
+  const missing = [speaker.value, englishVoice.value].filter(
+    (name) =>
+      name && name !== "system" && !info.speech.installed.includes(name),
+  ).length;
+  tempo.disabled = system && !englishVoice.value;
   preview.textContent = missing
-    ? "Скачать голос · 61 МБ и послушать"
+    ? "Скачать · " + missing * 61 + " МБ и послушать"
     : "Сохранить и послушать";
   $("#ttsInfo").textContent = missing
-    ? "Модель загрузится с Hugging Face один раз. Озвучка работает на компьютере."
+    ? "Модели загрузятся с Hugging Face один раз. Озвучка работает на компьютере."
     : system
       ? "Системная озвучка eSpeak NG."
       : "Piper · Голос работает локально. Для чтения ответов включите динамик.";
+  if (speaker.value === "ruslan" || englishVoice.value === "ryan")
+    $("#ttsInfo").textContent +=
+      " Руслан и Ryan — для некоммерческого использования (CC BY-NC-SA 4.0).";
 }
-speaker.onchange = speechHint;
+englishVoice.onchange = speaker.onchange = speechHint;
 preview.onclick = async () => {
   if (busy || capture || opening) {
     $("#previewStatus").textContent =
       "Завершите голосовой чат или дождитесь ответа.";
     return;
   }
-  preview.disabled = speaker.disabled = tempo.disabled = true;
+  preview.disabled =
+    englishVoice.disabled =
+    speaker.disabled =
+    tempo.disabled =
+      true;
   working(true);
   $("#previewStatus").textContent = "Подготавливаю голос…";
   try {
     info.speech = await call("/speech", {
       voice: speaker.value,
+      english: englishVoice.value,
       speed: tempo.value,
     });
     info.tts =
@@ -261,11 +273,13 @@ preview.onclick = async () => {
       "Добрый вечер, сэр. Все системы в норме. Чем могу помочь?",
       true,
     );
-    $("#previewStatus").textContent = "Голос сохранён.";
+    if (englishVoice.value)
+      await speak("Good evening. How can I help you today?", true);
+    $("#previewStatus").textContent = "Настройки голоса сохранены.";
   } catch (error) {
     $("#previewStatus").textContent = error.message;
   } finally {
-    preview.disabled = speaker.disabled = false;
+    preview.disabled = englishVoice.disabled = speaker.disabled = false;
     speechHint();
     working(false);
   }
@@ -321,6 +335,7 @@ async function refresh() {
     models.value = selected;
     modelStatus();
     wake.disabled = !info.stt || conversation || busy;
+    languageHint();
     if (!info.stt)
       $("#voiceInfo").textContent =
         "Для голоса запустите установщик Jarvis AI.";
@@ -328,6 +343,7 @@ async function refresh() {
       $("#speechOptions").hidden = false;
       if (!configured) {
         speaker.value = info.speech.voice;
+        englishVoice.value = info.speech.english || "";
         tempo.value = info.speech.speed;
         configured = true;
       }
@@ -652,7 +668,7 @@ async function transcribe() {
     text = data.text;
     if (
       handsFree &&
-      !/^(джарвис|джервис|джар вис|джарвиз|помощник)( |$)/i.test(text)
+      !/^(джарвис|джервис|джар вис|джарвиз|помощник|jarvis)( |$)/i.test(text)
     )
       text = "";
     if (!continuous && !text)
@@ -665,7 +681,7 @@ async function transcribe() {
   }
   if (
     conversation &&
-    /^(стоп чат|заверши разговор|закончи разговор|выключи голосовой чат)$/i.test(
+    /^(стоп чат|stop chat|end conversation|заверши разговор|закончи разговор|выключи голосовой чат)$/i.test(
       text,
     )
   ) {
@@ -783,7 +799,30 @@ await setupAccounts(
   },
   () => busy || downloading,
 );
+const language = $("#speechLanguage"),
+  getEnglish = $("#getEnglish");
+function languageHint() {
+  getEnglish.hidden = !!info.english || !info.stt;
+  language.querySelector('[value="en"]').disabled = !info.english;
+  $("#languageInfo").textContent = info.english
+    ? "Распознавание на компьютере. В режиме «Авто» можно сказать «Включи Chrome» или «Open Firefox»."
+    : "Пока доступен только русский. Английский распознаётся локально после загрузки Vosk.";
+}
+getEnglish.onclick = async () => {
+  getEnglish.disabled = true;
+  $("#languageInfo").textContent = "Скачиваю и проверяю модель Vosk…";
+  try {
+    info.english = (await call("/recognition", {})).english;
+    languageHint();
+  } catch (error) {
+    $("#languageInfo").textContent = error.message;
+  } finally {
+    getEnglish.disabled = false;
+  }
+};
+language.onchange = () => journal.save({ language: language.value });
 const savedProfile = await journal.init();
+language.value = savedProfile.language || "auto";
 $("#interrupt").checked = savedProfile.interrupt !== false;
 $("#interrupt").onchange = () =>
   journal.save({ interrupt: $("#interrupt").checked });

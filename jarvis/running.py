@@ -7,9 +7,15 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import appmenu
+from . import appmenu, linux
+from . import windows as desktop_windows
 
 LIST = {
+    "list windows",
+    "show windows",
+    "show running apps",
+    "what is open",
+    "list running apps",
     "покажи открытые программы",
     "покажи запущенные программы",
     "покажи запущенные приложения",
@@ -27,13 +33,34 @@ LIST = {
     "какие программы запущены",
 }
 CLOSE = re.compile(
-    r"(?:закрой|закрыть|закроешь|заверши работу|выйди из)(?: пожалуйста)?(?: приложение| программу| окно)?[ ,]+(.+)",
+    r"(?:закрой|закрыть|закроешь|заверши работу|выйди из|выключи|close|quit)(?: пожалуйста)?(?: приложение| программу| окно| the| application| app)?[ ,]+(.+)",
     re.IGNORECASE,
 )
 
 
-def frames():
-    return appmenu.call("frames", skip=os.getpid())
+def xclients(key=None):
+    try:
+        return desktop_windows.xclients(key)
+    except Exception as exc:  # Xlib raises display-specific errors on disconnect.
+        raise ValueError("Нет ответа X11. Проверьте окно перед повтором.") from exc
+
+
+def frames(*, verify=False):
+    try:
+        accessible = appmenu.call("frames", skip=os.getpid())
+    except ValueError:
+        if verify or not os.environ.get("DISPLAY"):
+            raise
+        return xclients()
+    if not verify and os.environ.get("DISPLAY"):
+        try:
+            known = {(w["key"][0], w["title"]) for w in accessible if w["canClose"]}
+            accessible.extend(
+                w for w in xclients() if (w["key"][0], w["title"]) not in known
+            )
+        except ValueError:
+            pass
+    return accessible
 
 
 def active_names():
@@ -185,6 +212,8 @@ def handle(phrase, review):
         command,
     ):
         return "В терминал я не ввожу текст и команды. Могу открыть его командой «Открой терминал»."
+    if command in linux.SOUND or command in linux.MEDIA:
+        return None
     closing = CLOSE.fullmatch(phrase)
     if not closing:
         if re.search(
@@ -204,19 +233,72 @@ def handle(phrase, review):
         {"id": w["app"] + ".desktop", "name": w["app"], "base": w["app"], "window": w}
         for w in candidates
     ]
-    matches = appmenu.match(query, apps)
+    if query.casefold() in (
+        "окно",
+        "приложение",
+        "программу",
+        "window",
+        "app",
+        "application",
+    ):
+        matches = apps
+    elif query.casefold() in ("браузер", "browser"):
+        matches = [
+            a
+            for a in apps
+            if appmenu.normal(a["name"])
+            in {
+                "chrome",
+                "googlechrome",
+                "googlechromestable",
+                "chromium",
+                "firefox",
+                "brave",
+                "bravebrowser",
+                "chromiumbrowser",
+            }
+        ]
+    else:
+        matches = appmenu.match(query, apps)
+        if not matches:
+            # Use menu translations to match a localized app name to its binary.
+            try:
+                binaries = {
+                    a.get("binary", "").casefold()
+                    for a in appmenu.match(query, appmenu.catalog())
+                }
+                matches = [
+                    a
+                    for a in apps
+                    if a["name"].casefold()
+                    in binaries
+                    - {"", "env", "flatpak", "python3", "java", "sh", "electron"}
+                ]
+            except ValueError:
+                pass
     if not matches:
-        return "Не вижу доступного для закрытия окна с таким именем. Скажите «Какие программы открыты?». Принудительно процессы я не завершаю."
+        return "Не вижу доступного для закрытия окна с таким именем. Скажите «Закрой окно» для выбора из списка. Принудительно процессы я не завершаю."
     if not review:
         return "Подтвердите закрытие в приложении Джарвис."
-    selection = review.choose_close([m["window"]["title"] for m in matches])
+    selection = review.choose_close(
+        [m["name"] + " · " + m["window"]["title"] for m in matches]
+    )
     if selection is None:
         return "Закрытие отменено."
     window = matches[selection]["window"]
-    if not appmenu.call("close", key=window["key"], skip=os.getpid()):
+    is_x = window["key"][1] == "x11"
+    if not (
+        xclients(window["key"])
+        if is_x
+        else appmenu.call("close", key=window["key"], skip=os.getpid())
+    ):
         return "Окно изменилось или отказалось закрываться."
     for _ in range(4):
         time.sleep(0.25)
-        if not any(item["key"][:3] == window["key"][:3] for item in frames()):
+        try:
+            current = xclients() if is_x else frames(verify=True)
+        except ValueError:
+            return "Потеряна связь с рабочим столом. Не могу подтвердить закрытие."
+        if not any(item["key"][:3] == window["key"][:3] for item in current):
             return "Окно закрыто. Приложение может остаться в фоне."
     return "Окно всё ещё открыто. Проверьте, нужно ли сохранить документ."

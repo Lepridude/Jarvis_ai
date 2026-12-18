@@ -223,3 +223,63 @@ def adapter():
             "Wayland ограничивает управление окнами. Используйте сеанс X11."
         )
     return X11()
+
+
+def xclients(close_key=None):
+    """Enumerate X11/XWayland clients or request a single normal window close."""
+    import os
+
+    from Xlib import X, display, error, protocol
+
+    d = display.Display()
+    try:
+        root = d.screen().root
+
+        def prop(w, name):
+            item = w.get_full_property(d.intern_atom(name), X.AnyPropertyType)
+            return item.value if item is not None else []
+
+        delete = d.intern_atom("WM_DELETE_WINDOW")
+        clients = root.get_full_property(
+            d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType
+        )
+        if clients is None:
+            raise ValueError("Нет списка окон X11.")
+        items = []
+        for handle in clients.value:
+            try:
+                w = d.create_resource_object("window", int(handle))
+                pid = prop(w, "_NET_WM_PID")
+                classes = w.get_wm_class()
+                if not len(pid) or pid[0] in (0, os.getpid()) or not classes:
+                    continue
+                app = classes[-1] or classes[0]
+                if not app or "jarvis" in app.casefold():
+                    continue
+                name = prop(w, "_NET_WM_NAME")
+                title = (
+                    bytes(name).decode(errors="replace")
+                    if len(name)
+                    else w.get_wm_name()
+                )
+                if not title:
+                    continue
+                key = [int(pid[0]), "x11", int(handle), str(title), app]
+                can_close = delete in prop(w, "WM_PROTOCOLS")
+                if close_key == key and can_close:
+                    event = protocol.event.ClientMessage(
+                        window=w.id,
+                        client_type=d.intern_atom("WM_PROTOCOLS"),
+                        data=(32, [delete, X.CurrentTime, 0, 0, 0]),
+                    )
+                    w.send_event(event)
+                    d.sync()
+                    return True
+                items.append(
+                    {"app": app, "title": str(title), "key": key, "canClose": can_close}
+                )
+            except error.BadWindow:
+                continue
+        return False if close_key is not None else items
+    finally:
+        d.close()

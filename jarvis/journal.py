@@ -16,6 +16,7 @@ DEFAULTS = {
     "instructions": "",
     "history": True,
     "audio": False,
+    "language": "auto",
     "light": False,
     "interrupt": True,
     "model": "",
@@ -85,6 +86,7 @@ def update(changes):
         if (
             data["tone"] not in TONES
             or data["length"] not in LENGTHS
+            or data["language"] not in ("auto", "ru", "en")
             or (data["model"] and not brain.local_name(data["model"]))
             or any(not c.isprintable() for c in data["name"])
         ):
