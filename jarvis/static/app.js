@@ -82,7 +82,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-async function call(path, data = {}, signal) {
+async function call(path, data = {}, signal, audio) {
   const pcm = path === "/listen" || path === "/listen-stop";
   const response = await fetch(path, {
     signal,
@@ -90,6 +90,13 @@ async function call(path, data = {}, signal) {
     keepalive: path === "/task" && data.action === "stop",
     method: "POST",
     headers: {
+      ...(audio
+        ? {
+            "X-Job": audio.job,
+            "X-First": +audio.first,
+            "X-Final": +audio.final,
+          }
+        : {}),
       "X-Account": sessionStorage.getItem("jarvisSession") || "",
       "X-Jarvis": $("meta[name=jarvis]").content,
       "Content-Type": pcm ? "application/octet-stream" : "application/json",
@@ -583,7 +590,7 @@ function showChoices(apps, routines = false) {
     button.disabled = busy;
     if (routines) {
       button.textContent = app;
-      button.onclick = () => ask("Сценарий " + app);
+      button.onclick = () => ask("Сценарий " + app, null, routines[app]);
       group.append(button);
       continue;
     }
@@ -605,7 +612,7 @@ function showChoices(apps, routines = false) {
   $(".scroll").scrollTop = $(".scroll").scrollHeight;
 }
 
-async function ask(text, app = null) {
+async function ask(text, app = null, routine) {
   if (!text.trim() || busy || !info) return;
   if (capture && !wake.checked && !conversation) stop();
   const session = generation;
@@ -626,6 +633,7 @@ async function ask(text, app = null) {
       ? await jobs.run("/apps", { launch: app })
       : await jobs.run("/ask", {
           ...journal.params(),
+          routine,
           text,
           history,
           model: cloud() ? "openrouter/free" : models.value,
@@ -645,7 +653,8 @@ async function ask(text, app = null) {
     const local = app || result.appChoices ? " · локально" : "";
     message(result.text, "Джарвис  /  " + result.source + local);
     if (result.appChoices) showChoices(result.appChoices);
-    if (result.routineChoices) showChoices(result.routineChoices, true);
+    if (result.routineChoices)
+      showChoices(result.routineChoices, result.routineVersions);
     if (
       !cloud() &&
       result.source === "Система" &&

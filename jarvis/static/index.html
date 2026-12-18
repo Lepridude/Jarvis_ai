@@ -426,11 +426,20 @@
         Один шаг — личная команда. Добавьте до восьми шагов для сценария. Для
         действий в окнах нужен Qt и ваше подтверждение.
       </p>
+      <div class="journalActions">
+        <button id="reloadRoutines">Обновить список</button>
+        <button id="routineHistory" hidden>История версий</button>
+      </div>
+      <select
+        id="routineVersions"
+        aria-label="Загрузить версию в редактор"
+        hidden
+      ></select>
       <ol id="routineSteps"></ol>
       <button id="addStep">＋ Добавить шаг</button>
       <p>
-        Шаги хранятся на компьютере в текущем профиле без шифрования. Не вводите
-        секретные данные.
+        Сценарий и до 10 прошлых версий хранятся в профиле без шифрования.
+        При удалении стирается и история версий. Не вводите секретные данные.
       </p>
       <div class="journalActions">
         <button id="saveRoutine">Сохранить</button>

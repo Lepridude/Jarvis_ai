@@ -19,6 +19,7 @@ export function createTasks(call, cancelSpeech) {
       const result = await call("/task", { action: "stop", id: task.id });
       if (active !== task || !result.stopped) return;
       task.steps = result.steps;
+      task.pending = result.pending;
       task.controller.abort();
     } catch {
       if (active === task) {
@@ -35,20 +36,36 @@ export function createTasks(call, cancelSpeech) {
     stop();
   });
   async function run(path, data) {
-    const task = { controller: new AbortController(), blocks: [], quiet: 0 };
+    const task = {
+      controller: new AbortController(),
+      blocks: [],
+      queue: [],
+      quiet: 0,
+      sent: 0,
+    };
     active = task;
     show("Обрабатываю запрос…");
     let timer;
     async function poll() {
       if (active !== task || task.stopping) return;
       try {
-        const state = await call("/task", { action: "status", id: task.id });
+        const background = document.hidden;
+        const state = await call("/task", {
+          action: "status",
+          id: task.id,
+          background,
+        });
+
         if (active !== task || task.stopping || state.done) return;
         show(state.stage);
+        if (background && document.hidden) {
+          void poll();
+          return;
+        }
       } catch {
         // The original request reports connection failures.
       }
-      if (active === task) timer = setTimeout(poll, 450);
+      if (active === task) timer = setTimeout(poll, 500);
     }
     try {
       task.id = (await call("/task", { action: "begin" })).id;
@@ -57,6 +74,7 @@ export function createTasks(call, cancelSpeech) {
         return { cancelled: true };
       }
       timer = setTimeout(poll, 350);
+      if (task.queue.length) void drain(task);
       return await call(
         path,
         { ...data, job: task.id },
@@ -64,6 +82,14 @@ export function createTasks(call, cancelSpeech) {
       );
     } catch (error) {
       if (!task.controller.signal.aborted) throw error;
+      if (task.pending)
+        return {
+          cancelled: true,
+          text: [
+            ...(task.steps || []),
+            "Остановка запрошена. Уже переданная операция может завершиться.",
+          ].join("\n"),
+        };
       return { cancelled: true, steps: task.steps };
     } finally {
       clearTimeout(timer);
@@ -71,28 +97,61 @@ export function createTasks(call, cancelSpeech) {
       show("");
     }
   }
-  async function listen(data, rms, noise) {
+  // Capture continues while a previous chunk is being decoded. Cap queued
+  // audio at four seconds and never splice a dropped chunk into a phrase.
+  async function drain(task) {
+    if (task.decoding || !task.id) return;
+    task.decoding = true;
+    try {
+      while (active === task && !task.stopping && task.queue.length) {
+        const packet = task.queue.shift();
+        if (task.skip && !packet.first) continue;
+        task.skip = false;
+        try {
+          const result = await call(
+            "/listen-stop",
+            packet.pcm,
+            task.controller.signal,
+            { job: task.id, first: packet.first, final: packet.final },
+          );
+          if (active !== task || task.stopping) return;
+          if (packet.final && result.stop) return await stop();
+          if (result.candidate) show("Проверяю команду остановки…");
+        } catch {
+          task.skip = true;
+          if (active === task && !task.stopping)
+            show("Для остановки нажмите Esc");
+        }
+      }
+    } finally {
+      task.decoding = false;
+    }
+  }
+  function listen(data, rms, noise) {
     const task = active;
-    if (!task || task.stopping || task.decoding) return;
+    if (!task || task.stopping) return;
     if (rms > Math.max(360, noise * 2.5)) {
       task.heard = true;
       task.quiet = 0;
     } else task.quiet++;
     task.blocks.push(data);
-    if (!task.heard && task.blocks.length > 6) task.blocks.shift();
-    if (task.blocks.length < 90 && (!task.heard || task.quiet < 9)) return;
-    const pcm = new Blob(task.blocks);
-    task.blocks = [];
-    task.heard = false;
-    task.decoding = true;
-    try {
-      const result = await call("/listen-stop", pcm);
-      if (active === task && result.stop) await stop();
-    } catch {
-      if (active === task) show("Для остановки нажмите Esc");
-    } finally {
-      task.decoding = false;
+    if (!task.heard) {
+      if (task.blocks.length > 6) task.blocks.shift();
+      return;
     }
+    const final = task.quiet >= 9 || task.sent + task.blocks.length >= 120;
+    if (!final && task.blocks.length < 8) return;
+    const pcm = new Blob(task.blocks);
+    task.queue.push({ pcm, first: task.sent === 0, final });
+    if (task.queue.reduce((n, packet) => n + packet.pcm.size, 0) > 128000) {
+      task.queue.shift();
+      while (task.queue.length && !task.queue[0].first) task.queue.shift();
+      task.skip = true;
+    }
+    task.sent = final ? 0 : task.sent + task.blocks.length;
+    task.blocks = [];
+    task.heard = !final;
+    return drain(task);
   }
   return { run, stop, listen, active: () => !!active, show };
 }

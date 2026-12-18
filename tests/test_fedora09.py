@@ -103,7 +103,7 @@ class DesktopTests(unittest.TestCase):
     @patch("jarvis.running.steam", return_value=[("15", "50", True)])
     @patch("jarvis.running.shutil.which", return_value="/usr/bin/flatpak")
     @patch("jarvis.running.subprocess.run")
-    @patch("jarvis.running.time.sleep")
+    @patch("jarvis.running.tasks.pause")
     def test_steam_verification(self, sleep, run, which, steam):
         review = Mock()
         review.confirm.return_value = False
@@ -122,7 +122,7 @@ class DesktopTests(unittest.TestCase):
 
     @patch("jarvis.running.frames")
     @patch("jarvis.appmenu.call")
-    @patch("jarvis.running.time.sleep")
+    @patch("jarvis.running.tasks.pause")
     def test_close(self, sleep, bridge, frames):
         row = {
             "app": "gnome-calculator",

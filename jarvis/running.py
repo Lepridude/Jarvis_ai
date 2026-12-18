@@ -4,7 +4,6 @@ import os
 import re
 import shutil
 import subprocess
-import time
 from pathlib import Path
 
 from . import appmenu, linux, tasks
@@ -196,7 +195,7 @@ def quit_steam(review):
     except OSError:
         return "Не удалось передать запрос Steam."
     for _ in range(10):
-        time.sleep(0.35)
+        tasks.pause(0.35)
         tasks.checkpoint()
         if not steam():
             return "Steam завершил работу."
@@ -297,7 +296,7 @@ def handle(phrase, review):
     ):
         return "Окно изменилось или отказалось закрываться."
     for _ in range(4):
-        time.sleep(0.25)
+        tasks.pause(0.25)
         tasks.checkpoint()
         try:
             current = xclients() if is_x else frames(verify=True)

@@ -77,6 +77,7 @@ def run(server, icon):
         view.show()
         return app.exec()
     finally:
+        server.jobs.stop_all()
         server.shutdown()
         worker.join()
         view.close()

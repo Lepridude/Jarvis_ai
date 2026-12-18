@@ -170,6 +170,7 @@ def instant(said, weather=None):
         if looks_secret(fact):
             return "Похоже на секретные данные. Не буду их сохранять."
         with storage.db() as con:
+            tasks.checkpoint()
             if m[1].lower() == "запомни":
                 con.execute("INSERT OR IGNORE INTO memory(fact) VALUES (?)", (fact,))
                 return "Запомнил."
@@ -184,6 +185,7 @@ def instant(said, weather=None):
     if m := re.fullmatch(r"отмени напоминание (\d{1,5}|[а-я]+)", cmd):
         number = int(m[1]) if m[1].isdigit() else NUMBERS.get(m[1], 0)
         with storage.db() as con:
+            tasks.checkpoint()
             if (
                 number > 0
                 and con.execute(
@@ -216,6 +218,7 @@ def instant(said, weather=None):
         if looks_secret(task):
             return "Не буду сохранять секретные данные."
         with storage.db() as con:
+            tasks.checkpoint()
             con.execute(
                 "INSERT INTO reminders(due,text) VALUES (?,?)", (when.timestamp(), task)
             )
@@ -229,10 +232,10 @@ def instant(said, weather=None):
     return launch(cmd)
 
 
-def route(text, history, model, weather, key, review, profile=None):
+def route(text, history, model, weather, key, review, profile=None, routine=None):
     said = WAKE.sub("", text).strip()
     tasks.checkpoint()
-    if answer := routines.handle(said, review):
+    if answer := routines.handle(said, review, routine):
         return {"source": "Сценарии · локально", "private": True, **answer}
     command = web.clean(said)
     if command.casefold() in (
@@ -398,8 +401,18 @@ def route(text, history, model, weather, key, review, profile=None):
     }
 
 
-def reply(text, history, model, weather=None, *, key=None, review=None, profile=None):
+def reply(
+    text,
+    history,
+    model,
+    weather=None,
+    *,
+    key=None,
+    review=None,
+    profile=None,
+    routine=None,
+):
     try:
-        return route(text, history, model, weather, key, review, profile)
+        return route(text, history, model, weather, key, review, profile, routine)
     except ValueError as exc:
         return {"text": str(exc), "source": "Система", "private": True}

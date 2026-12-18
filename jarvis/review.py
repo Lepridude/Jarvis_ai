@@ -31,7 +31,7 @@ def execute_dialog(dialog):
     job = tasks.current.get()
     timer = QTimer(dialog)
     if job:
-        timer.timeout.connect(lambda: dialog.reject() if job.stop.is_set() else None)
+        timer.timeout.connect(lambda: dialog.reject() if job.cancelled() else None)
         timer.start(80)
     try:
         return dialog.exec()

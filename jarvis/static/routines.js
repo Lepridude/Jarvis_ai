@@ -9,13 +9,31 @@ export function setupRoutines(call, ask, busy) {
     run = $("runRoutine"),
     save = $("saveRoutine"),
     remove = $("deleteRoutine"),
+    reload = $("reloadRoutines"),
+    history = $("routineHistory"),
+    versions = $("routineVersions"),
     status = $("routineStatus");
   let items = [],
     tools = {},
     unavailable = {},
     apps,
+    current,
+    snapshots = [],
     removing = false;
 
+  function expected() {
+    if (current) return { id: current.id, version: current.version };
+    return null;
+  }
+  function stamp(item) {
+    return (
+      "Версия " +
+      item.version +
+      (item.updated
+        ? " · " + new Date(item.updated).toLocaleString("ru-RU")
+        : "")
+    );
+  }
   function updateControls(changed) {
     const blocked = steps.querySelector("option:disabled:checked");
     removing = false;
@@ -27,7 +45,7 @@ export function setupRoutines(call, ask, busy) {
         blocked.textContent + " Замените или удалите этот шаг.";
     else if (changed)
       status.textContent = "Сохраните изменения перед запуском.";
-    else status.textContent = "";
+    else status.textContent = current ? stamp(current) : "";
   }
   const dirty = () => updateControls(true);
   function number() {
@@ -68,8 +86,10 @@ export function setupRoutines(call, ask, busy) {
         choices.add(new Option("Выберите приложение…", ""));
         field.append(choices);
         try {
-          apps ||= (await call("/apps")).apps;
-          for (const { id, name, flatpak } of apps)
+          apps ||= call("/apps");
+          const result = await apps;
+          if (!choices.isConnected) return;
+          for (const { id, name, flatpak } of result.apps)
             choices.add(
               new Option(
                 name + " · " + id,
@@ -79,7 +99,9 @@ export function setupRoutines(call, ask, busy) {
           if (value) choices.value = JSON.stringify(value);
           if (!choices.value) choices.selectedIndex = 0;
         } catch {
-          status.textContent = "Не удалось получить список программ.";
+          apps = null;
+          if (choices.isConnected)
+            status.textContent = "Не удалось получить список программ.";
         }
       } else if (["wait", "paste", "find"].includes(action)) {
         const input = document.createElement("input");
@@ -99,6 +121,11 @@ export function setupRoutines(call, ask, busy) {
   }
   function edit() {
     const item = items.find((item) => item.name === picker.value);
+    current = item;
+    history.hidden = !item || item.version === 1;
+    versions.hidden = true;
+    snapshots = [];
+    versions.replaceChildren();
     name.value = item?.name || "";
     name.readOnly = !!item;
     remove.hidden = run.hidden = !item;
@@ -117,17 +144,55 @@ export function setupRoutines(call, ask, busy) {
     picker.value = data.action === "save" ? data.name : "";
     edit();
   }
+  async function request(work) {
+    if (panel.inert) return;
+    panel.inert = true;
+    try {
+      await work();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      panel.inert = false;
+    }
+  }
+  history.onclick = () =>
+    request(async () => {
+      const result = await call("/routines", {
+        action: "history",
+        name: current.name,
+        expected: expected(),
+      });
+      snapshots = [current, ...result.history];
+      versions.replaceChildren(
+        ...snapshots.map((item, i) => new Option(stamp(item), i)),
+      );
+      versions.hidden = false;
+      status.textContent =
+        "Выберите версию. Для восстановления нажмите «Сохранить».";
+    });
+  versions.onchange = () => {
+    steps.replaceChildren();
+    const item = snapshots[versions.selectedIndex];
+    item.steps.forEach(append);
+    updateControls(item !== current);
+  };
+  reload.onclick = () =>
+    request(async () => {
+      const selected = picker.value;
+      apps = null;
+      await refresh();
+      if (items.some((item) => item.name === selected)) {
+        picker.value = selected;
+        edit();
+      }
+    });
   $("showRoutines").onclick = async () => {
     if (busy()) return;
     apps = null;
     panel.showModal();
     status.textContent = "Загружаю…";
     save.disabled = true;
-    try {
-      await refresh();
-    } catch (error) {
-      status.textContent = error.message;
-    }
+    await request(() => refresh());
   };
   picker.onchange = edit;
   steps.oninput = name.oninput = dirty;
@@ -147,8 +212,7 @@ export function setupRoutines(call, ask, busy) {
         "Это имя занято. Выберите сценарий в списке для изменения.";
       return;
     }
-    save.disabled = true;
-    try {
+    await request(async () => {
       const plan = Array.from(steps.children, (row) => {
         const action = row.querySelector("select").value;
         const value = row.querySelector("div > *")?.value || "";
@@ -157,12 +221,14 @@ export function setupRoutines(call, ask, busy) {
           value: action === "open" && value ? JSON.parse(value) : value,
         };
       });
-      await refresh({ action: "save", name: title, steps: plan });
+      await refresh({
+        action: "save",
+        name: title,
+        steps: plan,
+        expected: expected(),
+      });
       status.textContent = "Сохранено. Скажите «Сценарий " + title + "».";
-    } catch (error) {
-      status.textContent = error.message;
-      save.disabled = false;
-    }
+    });
   };
   remove.onclick = async () => {
     if (!removing) {
@@ -171,17 +237,19 @@ export function setupRoutines(call, ask, busy) {
       status.textContent = "Удалить сценарий «" + picker.value + "»?";
       return;
     }
-    try {
-      await refresh({ action: "delete", name: picker.value });
+    await request(async () => {
+      await refresh({
+        action: "delete",
+        name: picker.value,
+        expected: expected(),
+      });
       status.textContent = "Сценарий удалён.";
-    } catch (error) {
-      status.textContent = error.message;
-    }
+    });
   };
   run.onclick = () => {
     if (busy() || !picker.value) return;
     panel.close();
     $("pilotPanel").close();
-    ask("Сценарий " + picker.value);
+    ask("Сценарий " + picker.value, null, expected());
   };
 }

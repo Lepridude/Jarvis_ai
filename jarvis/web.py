@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
-from . import online
+from . import online, tasks
 from .safety import looks_secret
 
 GOOGLE = "https://www.google.com/"
@@ -380,6 +380,7 @@ def candidates(preferred):
 
 
 def start(argv, url):
+    tasks.checkpoint()
     try:
         proc = subprocess.Popen(
             [*argv, url],
@@ -403,8 +404,10 @@ def launch(target):
     if sys.platform.startswith("linux"):
         if (path := shutil.which("xdg-open")) and start([path], target.url):
             return "по умолчанию"
-    elif webbrowser.open(target.url, new=2):
-        return "по умолчанию"
+    else:
+        tasks.checkpoint()
+        if webbrowser.open(target.url, new=2):
+            return "по умолчанию"
     return ""
 
 

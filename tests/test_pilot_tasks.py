@@ -30,8 +30,20 @@ class Routines(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
+    def expected(self):
+        items = routines.manage({})["items"]
+        if items:
+            return {key: items[0][key] for key in ("id", "version")}
+
     def save(self, *steps):
-        return routines.manage({"action": "save", "name": "Утро", "steps": list(steps)})
+        return routines.manage(
+            {
+                "action": "save",
+                "name": "Утро",
+                "steps": list(steps),
+                "expected": self.expected(),
+            }
+        )
 
     @patch("jarvis.brain.chat", side_effect=AssertionError("unexpected AI"))
     def test_local_command(self, chat):
@@ -56,7 +68,11 @@ class Routines(unittest.TestCase):
         self.assertEqual(len(routines.manage({})["items"]), 1)
         self.save(step("notes"))
         self.assertEqual(routines.manage({})["items"][0]["steps"], [step("notes")])
-        self.assertFalse(routines.manage({"action": "delete", "name": "утро"})["items"])
+        self.assertFalse(
+            routines.manage(
+                {"action": "delete", "name": "утро", "expected": self.expected()}
+            )["items"]
+        )
 
     def test_reject_invalid_before_save(self):
         for plan in (
@@ -138,9 +154,16 @@ class Routines(unittest.TestCase):
         chat.assert_called_once()
         self.assertNotIn("focus", chat.call_args.kwargs["system"])
 
-    @patch("jarvis.running.frames", side_effect=[[], [{"app": "Kate"}]])
+    @patch("jarvis.appmenu.process_identity", return_value=("kate", ""))
+    @patch(
+        "jarvis.running.frames",
+        side_effect=[
+            [],
+            [{"app": "Kate", "key": [10, "x11", 45], "desktop_id": "org.kde.kate"}],
+        ],
+    )
     @patch("jarvis.tasks.pause")
-    def test_wait_for_window(self, pause, frames):
+    def test_wait_for_window(self, pause, frames, identity):
         self.assertTrue(
             appmenu.wait_window(
                 {"name": "Kate", "id": "org.kde.kate.desktop", "base": "Kate"}

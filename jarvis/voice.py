@@ -24,6 +24,8 @@ MODELS = {
     ),
 }
 lock = threading.Lock()
+model_lock = threading.Lock()
+stop_lock = threading.Lock()
 download = threading.Lock()
 
 
@@ -53,12 +55,32 @@ def install(lang="ru"):
             (Path(temp) / name).rename(folder / name)
 
 
-@lru_cache(maxsize=2)
 def model(lang="ru"):
+    with model_lock:
+        return _model(lang)
+
+
+def preload():
+    def load():
+        for lang in MODELS:
+            try:
+                if ready(lang):
+                    model(lang)
+            except (ImportError, OSError, RuntimeError):
+                continue
+
+    threading.Thread(target=load, daemon=True).start()
+
+
+@lru_cache(maxsize=2)
+def _model(lang):
     import vosk
 
     vosk.SetLogLevel(-1)
-    return vosk.Model(str(data_dir() / MODELS[lang][0]))
+    try:
+        return vosk.Model(str(data_dir() / MODELS[lang][0]))
+    except Exception as exc:  # Vosk uses a plain Exception for invalid models.
+        raise RuntimeError("Не удалось загрузить модель Vosk.") from exc
 
 
 def decode(pcm, lang):
@@ -135,7 +157,7 @@ def choose(ru, en):
 
 STOP = re.compile(
     r"(?:(?:джарвис|джервис|помощник|jarvis) )?"
-    r"(?:стоп|стоп задач[ау]|останови(?: задач[ау]| сценарий| выполнение)?|отмени задач[ау]|"
+    r"(?:стоп|хватит|отмена|прекрати|замолчи|стоп задач[ау]|останови(?: задач[ау]| сценарий| выполнение)?|отмени задач[ау]|"
     r"прекрати выполнение|stop(?: task| the task)?|cancel(?: task| the task)?)"
 )
 FAST = re.compile(
@@ -146,17 +168,48 @@ FAST = re.compile(
 )
 
 
+def stop_languages(language):
+    if language == "auto" and ready("en"):
+        return ("ru", "en")
+    return ("en" if language == "en" and ready("en") else "ru",)
+
+
+class StopDetector:
+    """Separate streaming recognizers per job. Only complete phrases may cancel."""
+
+    def __init__(self, language):
+        from vosk import KaldiRecognizer
+
+        self.readers = [
+            KaldiRecognizer(model(lang), 16000) for lang in stop_languages(language)
+        ]
+        self.parts = [[] for _ in self.readers]
+        self.size = 0
+
+    def feed(self, pcm, final):
+        self.size += len(pcm)
+        if len(pcm) % 2 or self.size > 4 * 32000:
+            raise ValueError("Слишком длинная команда остановки.")
+        heard = []
+        for reader, parts in zip(self.readers, self.parts):
+            if reader.AcceptWaveform(pcm):
+                parts.append(json.loads(reader.Result())["text"])
+            if final:
+                parts.append(json.loads(reader.FinalResult())["text"])
+                heard.append(" ".join(filter(None, parts)))
+            else:
+                partial = json.loads(reader.PartialResult()).get("partial", "")
+                heard.append(" ".join(filter(None, [*parts, partial])))
+        # A partial "стоп" can still turn into "стоп музыка".
+        return {"stop" if final else "candidate": any(STOP.fullmatch(s) for s in heard)}
+
+
 def recognize(pcm, language="auto", *, stop_only=False):
     if not pcm or len(pcm) % 2 or language not in ("auto", "ru", "en"):
         raise ValueError("Неверный формат аудио или язык.")
-    with lock:
+    with stop_lock if stop_only else lock:
         if stop_only:
-            languages = (
-                ("ru", "en")
-                if language == "auto" and ready("en")
-                else ("en" if language == "en" and ready("en") else "ru",)
-            )
-            for lang in languages:
+            for lang in stop_languages(language):
                 heard = transcript(decode(pcm, lang))
                 if STOP.fullmatch(heard):
                     return True

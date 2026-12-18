@@ -49,6 +49,13 @@ class Server(ThreadingHTTPServer):
         self.accounts = Accounts()
         self.jobs = tasks.Registry()
 
+    def service_actions(self):
+        self.jobs.check_connections()
+
+    def server_close(self):
+        self.jobs.stop_all()
+        super().server_close()
+
     @property
     def weather(self):
         return self.accounts.primary_weather
@@ -126,6 +133,22 @@ class Handler(BaseHTTPRequestHandler):
             account, weather = session
             storage.account.set(account)
             if self.path == "/listen-stop":
+                if identifier := self.headers.get("X-Job"):
+                    job = self.server.jobs.listening((account, token), identifier)
+                    final = self.headers.get("X-Final") == "1"
+                    with job.voice_lock:
+                        if self.headers.get("X-First") == "1":
+                            job.detector = voice.StopDetector(
+                                journal.profile()["language"]
+                            )
+                        if not job.detector:
+                            raise ValueError("Нет начала фразы.")
+                        result = job.detector.feed(raw, final)
+                        if final:
+                            job.detector = None
+                            if result["stop"]:
+                                job.stop.set()
+                    return self.send(result)
                 return self.send(
                     {
                         "stop": voice.recognize(
@@ -175,8 +198,12 @@ class Handler(BaseHTTPRequestHandler):
                         if set(data) != {"launch"}:
                             return self.send({}, 400)
                         try:
-                            with self.server.jobs.run(owner, identifier):
+                            with self.server.jobs.run(
+                                owner, identifier, self.connection
+                            ):
                                 message = appmenu.select_app(data["launch"])
+                        except tasks.Cancelled as exc:
+                            return self.send({"cancelled": True, "text": str(exc)})
                         except ValueError as exc:
                             return self.send({"error": str(exc)}, 400)
                         return self.send(
@@ -192,7 +219,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "aliases": appmenu.aliases(a),
                                     "active": running.is_running(a, processes),
                                 }
-                                for a in appmenu.catalog()
+                                for a in appmenu.preview()
                             ]
                         }
                     )
@@ -290,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({}, 400)
                 profile = journal.profile() if "chat" in data else None
                 try:
-                    with self.server.jobs.run(owner, data.get("job")):
+                    with self.server.jobs.run(owner, data.get("job"), self.connection):
                         result = assistant.reply(
                             text.strip(),
                             history,
@@ -299,6 +326,7 @@ class Handler(BaseHTTPRequestHandler):
                             key=data.get("key"),
                             review=self.server.review,
                             profile=profile,
+                            routine=data.get("routine"),
                         )
                 except tasks.Cancelled as exc:
                     return self.send(
@@ -404,6 +432,7 @@ def main():
         model = brain.probe().get("auto", brain.DEFAULT)
         print(assistant.reply(args.ask, [], model)["text"])
         return
+    voice.preload()
     with Server(args.port) as server:
         if not args.no_browser and not args.browser:
             if importlib.util.find_spec("PySide6"):

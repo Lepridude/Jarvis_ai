@@ -33,7 +33,9 @@ def system_info():
 
 def launch(command):
     """Fixed OS commands only. No shell expansion or model-generated arguments."""
-    from . import linux
+    from . import linux, tasks
+
+    tasks.checkpoint()
 
     if sys.platform not in ("darwin", "win32"):
         return linux.desktop(command)

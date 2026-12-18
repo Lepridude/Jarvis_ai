@@ -12,7 +12,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from . import online
+from . import online, tasks
 
 VERSION = "0.10.0"
 ROOT = "/Lepridude/Jarvis_ai/main/dist/"
@@ -123,6 +123,7 @@ def system_updates():
         apps.reverse()
     for name, *args in apps:
         if exe := shutil.which(name):
+            tasks.checkpoint()
             proc = subprocess.Popen(
                 [exe, *args],
                 stdin=subprocess.DEVNULL,

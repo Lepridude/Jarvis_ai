@@ -1,5 +1,6 @@
 """Local application discovery and explicit voice commands for Linux."""
 
+import configparser
 import difflib
 import json
 import os
@@ -7,7 +8,9 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -82,6 +85,7 @@ ACTION = re.compile(
 
 
 def call(op, **data):
+    tasks.checkpoint()
     env = os.environ.copy()
     folders = (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
     folders.extend(
@@ -92,6 +96,7 @@ def call(op, **data):
     )
     env["XDG_DATA_DIRS"] = ":".join(dict.fromkeys(folders))
     try:
+        tasks.checkpoint()
         proc = subprocess.run(
             ["/usr/bin/python3", "-I", str(BRIDGE)],
             input=json.dumps({"op": op, **data}),
@@ -103,6 +108,8 @@ def call(op, **data):
             env=env,
         )
         return json.loads(proc.stdout)
+    except tasks.Cancelled:
+        raise
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise ValueError(
             "Нет ответа рабочего стола. Проверьте сеанс Linux и зависимости командой jarvis-ai --diagnose."
@@ -115,6 +122,8 @@ def catalog():
     try:
         apps = call("menu")
         available = True
+    except tasks.Cancelled:
+        raise
     except ValueError:
         apps = []
         available = False
@@ -176,10 +185,59 @@ def catalog():
         raise ValueError(
             "Не удалось прочитать меню Fedora. Запустите jarvis-ai --diagnose."
         )
+    binaries = Counter(binary_name(a) for a in apps if not a["flatpak"])
+    for app in apps:
+        if not app["flatpak"] and binaries[binary_name(app)] > 1:
+            app["shared_binary"] = True
     return sorted(apps, key=lambda item: item["name"].casefold())
 
 
+def binary_name(app):
+    return app.get("binary") or Path(app.get("bin", "")).name
+
+
+_cache_lock = threading.Lock()
+_preview = None
+
+
+def menu_stamp():
+    # Desktop files can change in place without a directory timestamp change.
+    folders = [
+        Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share"),
+        Path.home() / ".local/share/flatpak/exports/share",
+        Path("/var/lib/flatpak/exports/share"),
+    ]
+    folders.extend(
+        Path(d)
+        for d in (os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(
+            ":"
+        )
+        if d
+    )
+    stamp = [os.getenv(k) for k in ("PATH", "LANG", "XDG_CURRENT_DESKTOP")]
+    for root in dict.fromkeys(folders):
+        stamp.append(str(root))
+        try:
+            for entry in sorted((root / "applications").glob("*.desktop")):
+                st = entry.stat()
+                stamp.append((entry.name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamp.append(None)
+    return stamp
+
+
+def preview():
+    """Short-lived cache for menu display only. Never authorize a launch from it."""
+    global _preview
+    with _cache_lock:
+        stamp = menu_stamp()
+        if not _preview or _preview[0] != stamp or time.monotonic() >= _preview[1]:
+            _preview = stamp, time.monotonic() + 20, catalog()
+        return _preview[2]
+
+
 def start(app):
+    tasks.checkpoint()
     if "bin" not in app and "flatID" not in app:
         return call("launch", id=app["id"])
     args = [app["bin"]] if "bin" in app else ["flatpak", "run", app["flatID"]]
@@ -193,8 +251,6 @@ def start(app):
         )
         return proc.wait(timeout=0.5) == 0
     except subprocess.TimeoutExpired:
-        import threading
-
         threading.Thread(target=proc.wait, daemon=True).start()
         return True
     except OSError:
@@ -263,11 +319,13 @@ def launch(app):
     return Launch(False, "Приложение не запустилось. Обновите список в «Пилоте».")
 
 
-def resolve_choice(choice):
+def resolve_choice(choice, apps=None):
     """Resolve a click against the current menu, never as a new voice command."""
     if not isinstance(choice, dict) or type(choice.get("flatpak")) is not bool:
         raise ValueError("Выберите приложение из меню.")
-    matches = [app for app in catalog() if app["id"] == choice.get("id")]
+    if apps is None:
+        apps = catalog()
+    matches = [app for app in apps if app["id"] == choice.get("id")]
     if len(matches) != 1 or option(matches[0]) != choice:
         raise ValueError("Меню изменилось. Выберите приложение заново.")
     return matches[0]
@@ -277,32 +335,108 @@ def select_app(choice):
     return launch(resolve_choice(choice)).text
 
 
+def process_identity(pid):
+    """Corroborate AT-SPI / X11 window ownership without reading command lines."""
+    root = Path("/proc") / str(pid)
+    try:
+        if root.stat().st_uid != os.getuid():
+            return None, None
+        binary = (root / "exe").readlink().name
+    except OSError:
+        return None, None
+    try:
+        info = configparser.ConfigParser(interpolation=None)
+        with (root / "root/.flatpak-info").open(encoding="utf8") as stream:
+            info.read_file(stream)
+        return binary, info.get("Application", "name")
+    except FileNotFoundError:
+        return binary, ""
+    except (OSError, UnicodeError, configparser.Error):
+        return binary, None
+
+
+def window_match(app, frame):
+    """True for confirmed identity, None for a label-only match, False for conflict."""
+    key = frame.get("key", [])
+    identifier = app["id"].removesuffix(".desktop")
+    desktop = frame.get("desktop_id")
+    if desktop and desktop != identifier:
+        return False
+    binary = binary_name(app)
+    if binary in {
+        "env",
+        "flatpak",
+        "python",
+        "python3",
+        "java",
+        "sh",
+        "bash",
+        "electron",
+        "wine",
+        "node",
+        "snap",
+        "perl",
+        "ruby",
+    }:
+        binary = ""
+    labels = {
+        normal(v) for v in (app["name"], app.get("base"), identifier, binary) if v
+    }
+    similar = normal(frame["app"]) in labels
+    if len(key) < 3 or type(key[0]) is not int or key[0] <= 0 or not key[2]:
+        return None if similar else False
+    exe, flatpak = process_identity(key[0])
+    if flatpak:
+        expected = app.get("flatpak_id") or app.get("flatID") or identifier
+        return bool(app.get("flatpak") and flatpak == expected)
+    if flatpak == "" and app.get("flatpak"):
+        return False
+    if not app.get("flatpak") and flatpak == "":
+        if binary and exe and exe != binary:
+            return False
+        if desktop == identifier or (
+            binary and exe == binary and similar and not app.get("shared_binary")
+        ):
+            return True
+    return None if similar else False
+
+
 def wait_window(app):
-    """Wait for a matching visible window. Never infer a window from a process."""
+    """Never confirm a window solely by its translated label."""
     from . import running
 
-    labels = {
-        normal(app["name"]),
-        normal(app["base"]),
-        normal(app["id"].removesuffix(".desktop")),
-    }
-    binary = app.get("binary") or Path(app.get("bin", "")).name
-    if binary not in ("env", "flatpak", "python3", "java", "sh", "electron", ""):
-        labels.add(normal(binary))
-    labels.discard("")
     tasks.checkpoint("Жду окно приложения")
     end = time.monotonic() + 3
     for _ in range(12):
         tasks.checkpoint()
         try:
-            if any(normal(frame["app"]) in labels for frame in running.frames()):
-                return True
+            windows = running.frames()
+        except tasks.Cancelled:
+            raise
         except ValueError:
             return False
+        tasks.checkpoint()
+        uncertain = False
+        for frame in windows:
+            match = window_match(app, frame)
+            if match:
+                return True
+            uncertain |= match is None
         if time.monotonic() >= end:
             break
         tasks.pause(0.18)
-    return False
+    return None if uncertain else False
+
+
+def confirm_window(app, review):
+    match = wait_window(app)
+    if match is None and review:
+        tasks.checkpoint()
+        return review.confirm(
+            f"Вижу похожее окно, но не могу проверить приложение «{app['name']}» ({app['id']}). Это нужное окно?",
+            "Да, подтверждаю",
+        )
+    return bool(match)
 
 
 def open_app(query):
@@ -312,6 +446,7 @@ def open_app(query):
         apps = catalog()
     except ValueError:
         apps = None
+    tasks.checkpoint()
     choices = match(query, apps or [])
     if len(choices) > 1:
         return Launch(
@@ -334,6 +469,7 @@ def open_app(query):
     ):
         if name in ("телегу", "телега", "тг"):
             name = "телеграм"
+        tasks.checkpoint()
         answer = linux.desktop("открой " + name)
         return Launch(answer.startswith("Открываю"), answer)
     if apps is None:
@@ -435,7 +571,7 @@ def handle(said, review, model, key):
         else:
             result = open_app(name)
             if result.app and phrase != command:
-                if wait_window(result.app):
+                if confirm_window(result.app, review):
                     return answer(f"Окно «{result.app['name']}» доступно.")
                 return answer(result.text + " Появление окна не подтверждено.")
             response = answer(result.text)
@@ -466,7 +602,7 @@ def handle(said, review, model, key):
                 )
             return answer(result.text)
         if result.app:
-            if not wait_window(result.app):
+            if not confirm_window(result.app, review):
                 return answer(
                     result.text
                     + " Не вижу нужного окна. Вставка или поиск остановлены."

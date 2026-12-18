@@ -34,8 +34,11 @@ class Applications(unittest.TestCase):
         self.chat = llm.start()
         self.addCleanup(llm.stop)
 
-    @patch("jarvis.running.frames", return_value=[{"app": "Kate"}])
-    def test_commands(self, frames):
+    @patch("jarvis.appmenu.process_identity", return_value=("kate", "org.kde.kate"))
+    @patch(
+        "jarvis.running.frames", return_value=[{"app": "Kate", "key": [321, "x11", 42]}]
+    )
+    def test_commands(self, frames, identity):
         for phrase, index in [
             ("Джарвис, хорошо, открой телегу", 0),
             ("Пожалуйста, запусти мне приложение Дискорд!", 1),

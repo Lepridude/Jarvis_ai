@@ -102,6 +102,7 @@ def desktop(command):
                         if name == "браузер"
                         else str(Path.home())
                     )
+            tasks.checkpoint()
             subprocess.Popen(
                 args,
                 stdin=subprocess.DEVNULL,
@@ -117,6 +118,7 @@ def desktop(command):
             args = ["wpctl", *wp] if shutil.which("wpctl") else ["pactl", *pa]
         else:
             return None
+        tasks.checkpoint()
         subprocess.run(args, check=True, timeout=4, capture_output=True)
         return "Готово."
     except FileNotFoundError:
@@ -165,7 +167,7 @@ def sequence(request, review=None):
             if not opened.ok:
                 raise ValueError(opened.text)
             if opened.app:
-                if not appmenu.wait_window(opened.app):
+                if not appmenu.confirm_window(opened.app, review):
                     raise ValueError(opened.text + " Окно не найдено.")
                 return f"{step} — окно доступно."
             result = opened.text

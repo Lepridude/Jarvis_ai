@@ -35,6 +35,7 @@ def applications(request):
                 "name": app.get_name(),
                 "base": app.get_string("Name") or "",
                 "flatpak": bool(app.get_string("X-Flatpak")),
+                "flatpak_id": app.get_string("X-Flatpak") or "",
                 "binary": os.path.basename(app.get_executable() or ""),
             }
             for app in menu()

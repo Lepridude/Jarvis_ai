@@ -156,7 +156,7 @@ class Actions(unittest.TestCase):
             start.assert_called_with(calc)
             start.reset_mock()
 
-    @patch("jarvis.running.time.sleep")
+    @patch("jarvis.running.tasks.pause")
     @patch("jarvis.running.xclients")
     @patch("jarvis.running.frames")
     def test_xwayland(self, frames, xclients, sleep):

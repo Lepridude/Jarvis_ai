@@ -275,8 +275,19 @@ def xclients(close_key=None):
                     w.send_event(event)
                     d.sync()
                     return True
+                desktop_id = (
+                    bytes(prop(w, "_GTK_APPLICATION_ID"))
+                    .decode(errors="replace")
+                    .rstrip("\x00")
+                )
                 items.append(
-                    {"app": app, "title": str(title), "key": key, "canClose": can_close}
+                    {
+                        "app": app,
+                        "title": str(title),
+                        "key": key,
+                        "canClose": can_close,
+                        "desktop_id": desktop_id,
+                    }
                 )
             except error.BadWindow:
                 continue
