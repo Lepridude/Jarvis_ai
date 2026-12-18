@@ -4,7 +4,7 @@ import json
 import re
 import unicodedata
 
-from . import brain
+from . import brain, tasks
 from .safety import looks_secret
 
 LABELS = {
@@ -173,18 +173,22 @@ def plan(task, model, key=None):
 
 def execute(adapter, target, steps, clipboard, wait):
     """Run only after native approval. Check window identity at every shortcut."""
+    tasks.checkpoint("Переключаю окно")
     adapter.activate(target)
     for _ in range(20):
+        tasks.checkpoint()
         wait(50)
         if adapter.active() == target:
             break
 
     def check():
+        tasks.checkpoint()
         if adapter.active() != target:
             raise ValueError("Фокус изменился. Выполнение остановлено.")
 
     check()
     for action, text in steps:
+        tasks.checkpoint(LABELS[action])
         check()
         if action == "focus":
             continue
@@ -200,4 +204,27 @@ def execute(adapter, target, steps, clipboard, wait):
         else:
             adapter.shortcut(action)
         wait(260)
-    return "Действия переданы окну. Проверьте результат."
+        check()
+    if all(action == "focus" for action, _ in steps):
+        return "Окно активно."
+    return "Сочетание клавиш передано. Проверьте результат в окне."
+
+
+def run_steps(steps, perform):
+    """Stop at the first unverified result. A completed step is never replayed."""
+    lines = []
+    for index, step in enumerate(steps, 1):
+        label = f"Шаг {index} из {len(steps)}"
+        tasks.checkpoint(label)
+        try:
+            result = perform(step, label, index < len(steps))
+            tasks.checkpoint()
+            line = f"{index}. {result}"
+            lines.append(line)
+            tasks.completed(line)
+        except tasks.Cancelled:
+            raise
+        except ValueError as exc:
+            lines.append(f"{label} · остановлено. {exc}")
+            break
+    return "\n".join(lines)

@@ -20,9 +20,11 @@ from . import (
     journal,
     linux,
     online,
+    routines,
     running,
     speech,
     storage,
+    tasks,
     updates,
     voice,
 )
@@ -45,6 +47,7 @@ class Server(ThreadingHTTPServer):
         self.entry = "/"
         self.review = None
         self.accounts = Accounts()
+        self.jobs = tasks.Registry()
 
     @property
     def weather(self):
@@ -101,7 +104,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({}, 403)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= (1_000_000 if self.path == "/listen" else 65536):
+            if (
+                not 0
+                < size
+                <= (1_000_000 if self.path in ("/listen", "/listen-stop") else 65536)
+            ):
                 return self.send({}, 413)
             raw = self.rfile.read(size)
             token = self.headers.get("X-Account", "")
@@ -118,6 +125,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"error": "Войдите в аккаунт."}, 401)
             account, weather = session
             storage.account.set(account)
+            if self.path == "/listen-stop":
+                return self.send(
+                    {
+                        "stop": voice.recognize(
+                            raw, journal.profile()["language"], stop_only=True
+                        )
+                    }
+                )
             if self.path == "/listen":
                 return self.send(
                     {"text": voice.recognize(raw, journal.profile()["language"])}
@@ -125,6 +140,14 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(raw)
             if not isinstance(data, dict):
                 return self.send({}, 400)
+            owner = account, token
+            if self.path in ("/task", "/routines"):
+                try:
+                    if self.path == "/task":
+                        return self.send(self.server.jobs.control(owner, data))
+                    return self.send(routines.manage(data))
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 400)
             if self.path == "/updates":
                 try:
                     if data.get("action") == "system" and sys.platform.startswith(
@@ -148,10 +171,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/apps" and sys.platform.startswith("linux"):
                 try:
                     if data:
+                        identifier = data.pop("job", None)
                         if set(data) != {"launch"}:
                             return self.send({}, 400)
                         try:
-                            message = appmenu.select_app(data["launch"])
+                            with self.server.jobs.run(owner, identifier):
+                                message = appmenu.select_app(data["launch"])
                         except ValueError as exc:
                             return self.send({"error": str(exc)}, 400)
                         return self.send(
@@ -264,15 +289,26 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     return self.send({}, 400)
                 profile = journal.profile() if "chat" in data else None
-                result = assistant.reply(
-                    text.strip(),
-                    history,
-                    model,
-                    weather,
-                    key=data.get("key"),
-                    review=self.server.review,
-                    profile=profile,
-                )
+                try:
+                    with self.server.jobs.run(owner, data.get("job")):
+                        result = assistant.reply(
+                            text.strip(),
+                            history,
+                            model,
+                            weather,
+                            key=data.get("key"),
+                            review=self.server.review,
+                            profile=profile,
+                        )
+                except tasks.Cancelled as exc:
+                    return self.send(
+                        {
+                            "text": str(exc),
+                            "private": True,
+                            "cancelled": True,
+                            "source": "Система",
+                        }
+                    )
                 if profile and profile["history"] and data.get("save") is True:
                     try:
                         result["chat"] = journal.append(

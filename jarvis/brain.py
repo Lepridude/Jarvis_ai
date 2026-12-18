@@ -8,7 +8,7 @@ import sys
 import threading
 from urllib.parse import urlsplit
 
-from . import online
+from . import online, tasks
 from .weather import describe, forecast, resolve
 
 VISION = "qwen3-vl:2b"
@@ -102,6 +102,7 @@ def dialogue(text, history, model, key, system):
     context = clean_history(history)
     previous = {i["content"].strip() for i in context if i["role"] == "assistant"}
     for attempt in range(2):
+        tasks.checkpoint()
         reply = chat(
             text, context if not attempt else [], model, key, strict=True, system=system
         )
@@ -316,6 +317,7 @@ def chat(
         if model != VISION:
             raise ValueError("Снимок можно обработать только локально.")
         messages[-1]["images"] = [image]
+    tasks.checkpoint()
     if model == online.ROUTER:
         return online.complete(messages, key)
     try:

@@ -133,6 +133,12 @@
           <button id="older" hidden>Показать предыдущие сообщения</button>
           <div id="log" role="log"></div>
         </div>
+        <div id="taskBar" hidden>
+          <span id="taskStatus" role="status"></span>
+          <button id="stopTask" title="Остановить задачу (Escape)">
+            Стоп · Esc
+          </button>
+        </div>
         <form id="form">
           <button
             id="mic"
@@ -403,11 +409,46 @@
         сайтов и поиск в браузере используют интернет.
       </p>
     </dialog>
+    <dialog id="routinesPanel" aria-labelledby="routinesTitle">
+      <div class="top">
+        <strong id="routinesTitle">Сценарии</strong>
+        <button id="routinesClose" aria-label="Закрыть сценарии">×</button>
+      </div>
+      <select id="routinePicker" aria-label="Мои сценарии"></select>
+      <label for="routineName">Название после слова «Сценарий»</label>
+      <input
+        id="routineName"
+        maxlength="48"
+        placeholder="Например, утро"
+        autocomplete="off"
+      />
+      <p>
+        Один шаг — личная команда. Добавьте до восьми шагов для сценария. Для
+        действий в окнах нужен Qt и ваше подтверждение.
+      </p>
+      <ol id="routineSteps"></ol>
+      <button id="addStep">＋ Добавить шаг</button>
+      <p>
+        Шаги хранятся на компьютере в текущем профиле без шифрования. Не вводите
+        секретные данные.
+      </p>
+      <div class="journalActions">
+        <button id="saveRoutine">Сохранить</button>
+        <button id="runRoutine" hidden>Запустить</button>
+        <button id="deleteRoutine" hidden>Удалить</button>
+      </div>
+      <p id="routineStatus" role="status"></p>
+    </dialog>
     <dialog id="pilotPanel">
       <div class="top">
         <strong>Пилот</strong
         ><button id="pilotClose" aria-label="Закрыть панель Пилота">×</button>
       </div>
+      <button id="showRoutines" class="primary">Сценарии</button>
+      <p>
+        Остановить задачу можно кнопкой «Стоп» или Escape в окне Джарвиса. В
+        голосовом чате и режиме ожидания имени скажите «Стоп».
+      </p>
       <section id="appSection" hidden>
         <button id="showApps">Приложения</button>
         <button id="runChecks">Диагностика</button>

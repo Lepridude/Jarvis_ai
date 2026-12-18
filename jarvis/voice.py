@@ -101,7 +101,7 @@ APPS = {
     "zoom",
 }
 RU = r"^(?:(?:джарвис|джервис|помощник) )?(?:включи|открой|закрой|запусти) "
-EN = r"^(?:jarvis|open|launch|start|visit|go to|close|quit|show|click|search|scroll|paste|select|next|previous|zoom|what|where|who|when|how|why|please|stop chat|do not|don't)\b"
+EN = r"^(?:jarvis|open|launch|start|visit|go to|close|quit|show|click|search|scroll|paste|select|next|previous|zoom|what|where|who|when|how|why|please|stop|cancel|run routine|routine|do not|don't)\b"
 
 
 def choose(ru, en):
@@ -121,8 +121,10 @@ def choose(ru, en):
         ):
             return head[0] + en[-1]["word"]
         return russian
+    if russian in ("мои напоминания", "мои напоминание", "моей напоминание"):
+        return "мои напоминания"
     if re.match(
-        r"^(?:джарвис|джервис|джар вис|джарвиз|помощник[а]?|покажи|вставь|найди|нажми|перейди|прокрути|погода|посчитай|напомни|который|сколько|стоп чат)\b",
+        r"^(?:джарвис|джервис|джар вис|джарвиз|помощник[а]?|покажи|вставь|найди|нажми|перейди|прокрути|погода|посчитай|напомни|который|сколько|стоп|останови|сценарий|команд[ау]|запусти сценарий|выполни сценарий)\b",
         russian,
     ):
         return russian
@@ -131,12 +133,40 @@ def choose(ru, en):
     return english if confidence(en) > confidence(ru) + 0.13 else russian
 
 
-def recognize(pcm, language="auto"):
+STOP = re.compile(
+    r"(?:(?:джарвис|джервис|помощник|jarvis) )?"
+    r"(?:стоп|стоп задач[ау]|останови(?: задач[ау]| сценарий| выполнение)?|отмени задач[ау]|"
+    r"прекрати выполнение|stop(?: task| the task)?|cancel(?: task| the task)?)"
+)
+FAST = re.compile(
+    r"(?:(?:джарвис|джервис|помощник) )?"
+    r"(?:который час|сколько времени|время|какая сегодня дата|дата|привет|"
+    r"что ты умеешь|помощь|состояние системы|мои напоминания|мои заметки|"
+    r"покажи приложения|стоп|стоп чат|останови задачу)"
+)
+
+
+def recognize(pcm, language="auto", *, stop_only=False):
     if not pcm or len(pcm) % 2 or language not in ("auto", "ru", "en"):
         raise ValueError("Неверный формат аудио или язык.")
     with lock:
+        if stop_only:
+            languages = (
+                ("ru", "en")
+                if language == "auto" and ready("en")
+                else ("en" if language == "en" and ready("en") else "ru",)
+            )
+            for lang in languages:
+                heard = transcript(decode(pcm, lang))
+                if STOP.fullmatch(heard):
+                    return True
+            return False
         if language == "auto" and ready("en"):
-            text = choose(decode(pcm, "ru"), decode(pcm, "en"))
+            ru = decode(pcm, "ru")
+            text = transcript(ru)
+            # Never skip the second pass for desktop actions or free dictation.
+            if not (FAST.fullmatch(text) and all(w["conf"] >= 0.9 for w in ru)):
+                text = choose(ru, decode(pcm, "en"))
         else:
             text = transcript(
                 decode(pcm, "en" if language == "en" and ready("en") else "ru")

@@ -47,3 +47,8 @@ export function speechParts(text) {
   }
   return parts;
 }
+
+// Short commands end sooner. Keep more room for pauses in longer dictation.
+export function endOfPhrase(blocks, quiet) {
+  return blocks >= 900 || quiet >= (blocks - quiet < 100 ? 19 : 33);
+}

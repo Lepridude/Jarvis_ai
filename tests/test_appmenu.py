@@ -34,7 +34,8 @@ class Applications(unittest.TestCase):
         self.chat = llm.start()
         self.addCleanup(llm.stop)
 
-    def test_commands(self):
+    @patch("jarvis.running.frames", return_value=[{"app": "Kate"}])
+    def test_commands(self, frames):
         for phrase, index in [
             ("Джарвис, хорошо, открой телегу", 0),
             ("Пожалуйста, запусти мне приложение Дискорд!", 1),
@@ -143,12 +144,13 @@ class Applications(unittest.TestCase):
             self.assertTrue(result["private"])
         self.call.assert_not_called()
 
-    @patch("jarvis.appmenu.time.sleep")
-    def test_open_then_paste(self, sleep):
+    @patch("jarvis.appmenu.wait_window", return_value=True)
+    def test_open_then_paste(self, wait):
         review = Mock()
         review.submit.return_value = "Вставлено"
         phrase = "Открой Kate и напиши Добрый  день!"
         result = assistant.reply(phrase, [], brain.DEFAULT, review=review)
+        wait.assert_called_once_with(APPS[3])
         review.submit.assert_called_once_with(phrase, (("paste", "Добрый  день!"),))
         self.call.assert_called_once_with("launch", id=APPS[3]["id"])
         self.assertFalse(journal.keep(phrase, result))

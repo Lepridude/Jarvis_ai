@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { createTasks } from "../jarvis/static/tasks.js";
+
+const panel = { hidden: true };
+const elements = { "#taskBar": panel, "#taskStatus": {}, "#stopTask": {} };
+globalThis.document = { querySelector: (id) => elements[id] };
+let keydown;
+globalThis.window = { addEventListener: (_, cb) => (keydown = cb) };
+
+let count = 0,
+  requests = 0,
+  stops = 0;
+const calls = [];
+const jobs = createTasks(
+  async (path, data, signal) => {
+    if (path === "/listen-stop") return { stop: true };
+    if (path === "/task") {
+      if (data.action === "begin") return { id: ++count };
+      if (data.action === "stop") {
+        stops++;
+        return { stopped: true, steps: ["1. OK"] };
+      }
+      return {};
+    }
+    requests++;
+    assert.equal(data.job, count);
+    return new Promise((resolve, reject) => {
+      calls.push(resolve);
+      signal.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+  },
+  () => {},
+);
+
+const before = jobs.run("/ask", {});
+await jobs.stop();
+assert.equal((await before).cancelled, true);
+assert.equal(requests, 0);
+
+const pending = jobs.run("/ask", {});
+await new Promise(setImmediate);
+keydown({ key: "Escape", preventDefault() {} });
+assert.deepEqual(await pending, { cancelled: true, steps: ["1. OK"] });
+assert.equal(panel.hidden, true);
+
+const listening = jobs.run("/ask", {});
+await new Promise(setImmediate);
+await jobs.listen(new Int16Array(512), 800, 20);
+for (let i = 0; i < 9; i++) await jobs.listen(new Int16Array(512), 0, 20);
+assert.equal((await listening).cancelled, true);
+assert.equal(stops, 3);
+
+const last = jobs.run("/ask", {});
+await new Promise(setImmediate);
+calls.at(-1)({ text: "ok" });
+assert.deepEqual(await last, { text: "ok" });
+assert.equal(jobs.active(), false);

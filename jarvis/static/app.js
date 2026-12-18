@@ -1,5 +1,7 @@
 import { setupAccounts } from "./accounts.js";
-import { interruptDetector, speechParts } from "./interrupt.js";
+import { createTasks } from "./tasks.js";
+import { setupRoutines } from "./routines.js";
+import { endOfPhrase, interruptDetector, speechParts } from "./interrupt.js";
 import { createJournal } from "./journal.js";
 import { setupWeather } from "./weather.js";
 import { NeuralOrb } from "./neuralOrb.js";
@@ -39,7 +41,7 @@ function state(name) {
   $("#status").textContent = states[name];
 }
 
-const orb = NeuralOrb.create($("canvas"), 62000);
+let orb;
 const params = new OrbParams();
 let last = 0;
 const light = $("#light");
@@ -48,6 +50,8 @@ light.onchange = () => {
   applyLight();
 };
 function applyLight() {
+  if (!light.checked && orb === undefined)
+    orb = NeuralOrb.create($("canvas"), 62000);
   $("canvas").hidden = light.checked;
   $(".fallback").hidden = !light.checked && !!orb;
   if (!light.checked) requestAnimationFrame(frame);
@@ -77,10 +81,9 @@ function frame(now) {
   }
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
 
 async function call(path, data = {}, signal) {
-  const pcm = path === "/listen";
+  const pcm = path === "/listen" || path === "/listen-stop";
   const response = await fetch(path, {
     signal,
     method: "POST",
@@ -456,6 +459,12 @@ function audioEnabled(enabled) {
 }
 
 let speechJob = null;
+let recognition;
+const jobs = createTasks(call, () => {
+  cancelSpeech();
+  recognition?.abort();
+});
+setupRoutines(call, ask, () => busy);
 function cancelSpeech() {
   speechJob?.abort();
   playback?.pause();
@@ -465,6 +474,7 @@ async function speak(text, test = false) {
   const session = generation,
     job = new AbortController();
   speechJob = job;
+  if (!test) jobs.show("Озвучиваю ответ");
   const listener =
     conversation && capture && !test && $("#interrupt").checked
       ? capture
@@ -531,6 +541,7 @@ async function speak(text, test = false) {
     if (url) URL.revokeObjectURL(url);
     playback = null;
     speechJob = null;
+    if (!test) jobs.show("");
   }
 }
 function working(value) {
@@ -557,14 +568,23 @@ function launchApp({ id, name, flatpak }) {
   return ask("Открой " + name, { id, name, flatpak });
 }
 
-function showAppChoices(apps) {
+function showChoices(apps, routines = false) {
   const group = document.createElement("div");
   group.id = "appChoices";
   group.setAttribute("role", "group");
-  group.setAttribute("aria-label", "Выберите приложение для запуска");
+  group.setAttribute(
+    "aria-label",
+    routines ? "Выберите сценарий" : "Выберите приложение для запуска",
+  );
   for (const app of apps) {
     const button = document.createElement("button");
     button.disabled = busy;
+    if (routines) {
+      button.textContent = app;
+      button.onclick = () => ask("Сценарий " + app);
+      group.append(button);
+      continue;
+    }
     button.textContent = app.name + (app.flatpak ? " · Flatpak" : "");
     const id = document.createElement("small");
     id.textContent = app.id;
@@ -601,17 +621,29 @@ async function ask(text, app = null) {
     )
       void refresh();
     const result = app
-      ? await call("/apps", { launch: app })
-      : await call("/ask", {
+      ? await jobs.run("/apps", { launch: app })
+      : await jobs.run("/ask", {
           ...journal.params(),
           text,
           history,
           model: cloud() ? "openrouter/free" : models.value,
           key: cloud() ? secret.value.trim() : undefined,
         });
+    if (result.cancelled) {
+      message(
+        result.text ||
+          [
+            ...(result.steps || []),
+            "Задача остановлена. Уже переданные действия не отменены.",
+          ].join("\n"),
+        "Система",
+      );
+      return;
+    }
     const local = app || result.appChoices ? " · локально" : "";
     message(result.text, "Джарвис  /  " + result.source + local);
-    if (result.appChoices) showAppChoices(result.appChoices);
+    if (result.appChoices) showChoices(result.appChoices);
+    if (result.routineChoices) showChoices(result.routineChoices, true);
     if (
       !cloud() &&
       result.source === "Система" &&
@@ -638,7 +670,9 @@ async function ask(text, app = null) {
     if (session === generation) await speak(result.text);
   } catch (error) {
     message(
-      app ? error.message : "Запрос не выполнен. Проверьте, запущен ли Джарвис.",
+      app
+        ? error.message
+        : "Запрос не выполнен. Проверьте, запущен ли Джарвис.",
       "Система",
     );
   } finally {
@@ -701,7 +735,10 @@ async function transcribe() {
   state("easy");
   let text = "";
   try {
-    const data = await call("/listen", pcm);
+    recognition = new AbortController();
+    jobs.show("Распознаю речь");
+    const data = await call("/listen", pcm, recognition.signal);
+    if (recognition.signal.aborted) return;
     if (continuous && active !== capture) return;
     text = data.text;
     if (
@@ -712,9 +749,12 @@ async function transcribe() {
     if (!continuous && !text)
       message("Не расслышал. Попробуйте ещё раз.", "Джарвис");
   } catch {
+    if (recognition?.signal.aborted) return;
     stop();
     message("Не удалось распознать речь. Проверьте установку Vosk.", "Система");
   } finally {
+    recognition = null;
+    jobs.show("");
     working(false);
   }
   if (
@@ -724,6 +764,14 @@ async function transcribe() {
     )
   ) {
     stop();
+    return;
+  }
+  if (
+    /^(?:(?:джарвис|джервис|помощник|jarvis) )?(?:стоп|stop|останови задачу|отмени задачу|stop task|cancel task)$/i.test(
+      text,
+    )
+  ) {
+    await jobs.stop();
     return;
   }
   if (text) await ask(text);
@@ -780,8 +828,14 @@ async function listen(talk = false) {
     node.port.onmessage = ({ data }) => {
       if (capture?.node !== node) return;
       const c = capture;
-      if (busy && !(conversation && c.detect && !c.interrupted)) return;
+      const canStop = jobs.active() && (conversation || wake.checked);
+      if (busy && !canStop && !(conversation && c.detect && !c.interrupted))
+        return;
       const rms = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length);
+      if (busy && canStop) {
+        void jobs.listen(data, rms, c.noise);
+        return;
+      }
       level = Math.min(1, rms / 4000);
       if (busy) {
         const onset = c.detect(data, rms);
@@ -806,7 +860,11 @@ async function listen(talk = false) {
       } else c.quiet++;
       if ((wake.checked || conversation) && !c.heard && c.blocks.length > 10)
         c.blocks.shift();
-      if ((c.heard && c.quiet > 32) || c.blocks.length >= 900) transcribe();
+      if (
+        (c.heard && endOfPhrase(c.blocks.length, c.quiet)) ||
+        c.blocks.length >= 900
+      )
+        transcribe();
     };
   } catch {
     if (session === generation) {
@@ -821,7 +879,11 @@ async function listen(talk = false) {
     opening = false;
   }
 }
-chat.onclick = () => (conversation ? stop() : listen(true));
+chat.onclick = () => {
+  if (!conversation) return listen(true);
+  void jobs.stop();
+  stop();
+};
 mic.onclick = () =>
   capture ? (wake.checked ? stop() : transcribe()) : listen();
 wake.onchange = () => (wake.checked ? listen() : stop());
@@ -864,10 +926,8 @@ language.value = savedProfile.language || "auto";
 $("#interrupt").checked = savedProfile.interrupt !== false;
 $("#interrupt").onchange = () =>
   journal.save({ interrupt: $("#interrupt").checked });
-if (savedProfile.light) {
-  light.checked = true;
-  applyLight();
-}
+light.checked = !!savedProfile.light;
+applyLight();
 await refresh();
 if (savedProfile.audio && info?.tts) audioEnabled(true);
 working(false);

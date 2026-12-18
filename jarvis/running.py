@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import appmenu, linux
+from . import appmenu, linux, tasks
 from . import windows as desktop_windows
 
 LIST = {
@@ -178,6 +178,7 @@ def quit_steam(review):
         return "Выход из Steam отменён."
     if before != steam():
         return "Процесс Steam изменился. Повторите запрос."
+    tasks.checkpoint()
     args = [binary, *(["run", "com.valvesoftware.Steam"] if flat else []), "-shutdown"]
     try:
         result = subprocess.run(
@@ -196,6 +197,7 @@ def quit_steam(review):
         return "Не удалось передать запрос Steam."
     for _ in range(10):
         time.sleep(0.35)
+        tasks.checkpoint()
         if not steam():
             return "Steam завершил работу."
     return (
@@ -285,6 +287,7 @@ def handle(phrase, review):
     )
     if selection is None:
         return "Закрытие отменено."
+    tasks.checkpoint()
     window = matches[selection]["window"]
     is_x = window["key"][1] == "x11"
     if not (
@@ -295,6 +298,7 @@ def handle(phrase, review):
         return "Окно изменилось или отказалось закрываться."
     for _ in range(4):
         time.sleep(0.25)
+        tasks.checkpoint()
         try:
             current = xclients() if is_x else frames(verify=True)
         except ValueError:

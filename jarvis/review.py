@@ -23,7 +23,20 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import appmenu, linux, pilot, windows
+from . import appmenu, linux, pilot, tasks, windows
+
+
+def execute_dialog(dialog):
+    tasks.checkpoint()
+    job = tasks.current.get()
+    timer = QTimer(dialog)
+    if job:
+        timer.timeout.connect(lambda: dialog.reject() if job.stop.is_set() else None)
+        timer.start(80)
+    try:
+        return dialog.exec()
+    finally:
+        timer.stop()
 
 
 def select(view, task, steps):
@@ -74,7 +87,7 @@ def select(view, task, steps):
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
     QTimer.singleShot(90000, dialog, dialog.reject)
-    ok = dialog.exec()
+    ok = execute_dialog(dialog)
     index = picker.currentIndex()
     dialog.deleteLater()
     if not ok or index < 0:
@@ -168,7 +181,7 @@ def manual(view, task, steps):
     ok = dialog.addButton(label, QMessageBox.ButtonRole.AcceptRole)
     ok.setAutoDefault(False)
     QTimer.singleShot(90000, dialog, dialog.reject)
-    dialog.exec()
+    execute_dialog(dialog)
     accepted = dialog.clickedButton() == ok
     dialog.deleteLater()
     if not accepted:
@@ -176,6 +189,7 @@ def manual(view, task, steps):
     if not steps:
         return encode(picture)
     clipboard = QApplication.clipboard()
+    tasks.checkpoint()
     clipboard.setText(text)
     if not clipboard.ownsClipboard():
         raise ValueError(
@@ -253,7 +267,7 @@ def choose_field(view, task, step, targets):
         copy.clicked.connect(lambda: dialog.done(2))
     layout.addWidget(buttons)
     QTimer.singleShot(90000, dialog, dialog.reject)
-    code = dialog.exec()
+    code = execute_dialog(dialog)
     index = picker.currentIndex()
     dialog.deleteLater()
     if code == 3:
@@ -286,15 +300,50 @@ class Review(QObject):
         try:
             event = threading.Event()
             job = {"decision": details, "done": event}
-            self.requested.emit(job)
-            event.wait()
+            self.dispatch(job)
             if "error" in job:
                 raise ValueError(job["error"])
             return job["result"]
         finally:
             self.lock.release()
 
+    def dispatch(self, job):
+        tasks.checkpoint("Жду подтверждения в окне Джарвиса")
+        job["run"] = tasks.current.get()
+        self.requested.emit(job)
+        job["done"].wait()
+        tasks.checkpoint()
+
     def submit(self, task, steps):
+        if not steps:
+            return self._submit(task, steps)
+        if len(steps) == 1:
+            return self.checked(task, steps[0], False)
+        plan = "\n".join(
+            f"{i}. {pilot.LABELS[action]} {text}".rstrip()
+            for i, (action, text) in enumerate(steps, 1)
+        )
+        return pilot.run_steps(
+            steps,
+            lambda step, label, more: self.checked(
+                f"{task}\n{plan}\n\n{label}", step, more
+            ),
+        )
+
+    def checked(self, task, step, more):
+        outcome = self._submit(task, (step,))
+        tasks.checkpoint()
+        if not outcome["verified"]:
+            if not self.confirm(
+                outcome["text"] + "\nШаг выполнен правильно?",
+                "Да, продолжить" if more else "Да, выполнено",
+            ):
+                raise ValueError("Результат не подтверждён.")
+            return "Результат подтверждён пользователем."
+        return outcome["text"]
+
+    def _submit(self, task, steps):
+        tasks.checkpoint("Проверяю доступные окна")
         if not self.lock.acquire(blocking=False):
             raise ValueError("Завершите предыдущую проверку.")
         try:
@@ -323,8 +372,7 @@ class Review(QObject):
                             "Программы не предоставили подходящий элемент через AT-SPI. Откройте нужное окно и повторите запрос."
                         )
                 job["done"].clear()
-                self.requested.emit(job)
-                job["done"].wait()
+                self.dispatch(job)
                 if job.get("approved") != "refresh":
                     break
                 job.pop("approved")
@@ -333,24 +381,34 @@ class Review(QObject):
             if "approved" in job:
                 action, text = steps[0]
                 try:
-                    return appmenu.call(
+                    tasks.checkpoint("Выполняю действие и проверяю результат")
+                    outcome = appmenu.call(
                         "apply",
                         action=action,
                         text=text,
                         key=job["approved"],
                         skip=os.getpid(),
                     )
+                except tasks.Cancelled:
+                    raise
                 except ValueError as exc:
                     raise ValueError(
                         "Нет подтверждения от программы. Проверьте результат перед повтором."
                     ) from exc
+                if isinstance(outcome, str):
+                    raise ValueError(outcome)
+                return outcome
+            if steps:
+                return {"verified": steps[0][0] == "focus", "text": job["result"]}
             return job["result"]
         finally:
             self.lock.release()
 
     @Slot(object)
     def handle(self, job):
+        token = tasks.current.set(job.get("run"))
         try:
+            tasks.checkpoint()
             if details := job.get("decision"):
                 if "titles" in details:
                     dialog = QDialog(self.view)
@@ -380,7 +438,7 @@ class Review(QObject):
                     QTimer.singleShot(90000, dialog, dialog.reject)
                     job["result"] = (
                         picker.currentIndex()
-                        if dialog.exec() and picker.currentIndex() >= 0
+                        if execute_dialog(dialog) and picker.currentIndex() >= 0
                         else None
                     )
                 else:
@@ -395,7 +453,7 @@ class Review(QObject):
                         dialog.addButton("Отмена", QMessageBox.ButtonRole.RejectRole)
                     )
                     QTimer.singleShot(90000, dialog, dialog.reject)
-                    dialog.exec()
+                    execute_dialog(dialog)
                     job["result"] = dialog.clickedButton() == ok
                 dialog.deleteLater()
                 return
@@ -424,4 +482,5 @@ class Review(QObject):
                 "Операционная система не предоставила доступ к окну. Проверьте разрешения и тип сеанса."
             )
         finally:
+            tasks.current.reset(token)
             job["done"].set()

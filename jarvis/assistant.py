@@ -4,7 +4,18 @@ import re
 import sys
 from datetime import datetime
 
-from . import appmenu, brain, journal, online, pilot, speech, storage, web
+from . import (
+    appmenu,
+    brain,
+    journal,
+    online,
+    pilot,
+    routines,
+    speech,
+    storage,
+    tasks,
+    web,
+)
 from .calculator import calculate
 from .files import find_files
 from .linux import legacy_steps, sequence
@@ -13,6 +24,7 @@ from .safety import looks_secret
 from .weather import Weather
 
 HELP = """Попробуйте сказать или написать
+• Сценарий утро / Команда утро — настройте в «Пилот → Сценарии»
 • Который час? / Какая сегодня дата? / Состояние системы / Диагностика Джарвиса
 • Посчитай (42 + 8) * 2
 • Открой калькулятор / редактор / файлы / браузер / Телеграм (Linux)
@@ -219,6 +231,9 @@ def instant(said, weather=None):
 
 def route(text, history, model, weather, key, review, profile=None):
     said = WAKE.sub("", text).strip()
+    tasks.checkpoint()
+    if answer := routines.handle(said, review):
+        return {"source": "Сценарии · локально", "private": True, **answer}
     command = web.clean(said)
     if command.casefold() in (
         "диагностика",
@@ -340,10 +355,12 @@ def route(text, history, model, weather, key, review, profile=None):
         task = match[1]
         legacy = task.lower().strip(" .!?")
         if legacy_steps(legacy):
-            return {"text": sequence(legacy), "source": "Команда"}
+            return {"text": sequence(legacy, review), "source": "Команда"}
         if review is None:
             raise ValueError("Управление окнами доступно в приложении Qt.")
+        tasks.checkpoint("Составляю план")
         steps = pilot.plan(task, model, key)
+        tasks.checkpoint()
         return {"source": "Пилот", "text": review.submit(task, steps)}
     if (
         profile
@@ -364,6 +381,7 @@ def route(text, history, model, weather, key, review, profile=None):
             )
         )
         return {"text": result, "source": "Команда", "private": private}
+    tasks.checkpoint("Готовлю ответ")
     system = journal.prompt(profile) if model != online.ROUTER else brain.SYSTEM
     if speech.is_english(said):
         system = system.replace("по-русски", "на английском")

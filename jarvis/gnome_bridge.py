@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import time
 
 import gi
 from gi.repository import Gio, GLib
@@ -204,13 +205,35 @@ def targets(request):
             continue
 
 
+def verify(check, message):
+    # Read-only retries. Never send the action a second time.
+    for delay in (0, 0.05, 0.1, 0.2):
+        if delay:
+            time.sleep(delay)
+        if check():
+            return {"verified": True, "text": message}
+    return "Изменение не подтверждено. Проверьте результат перед повтором."
+
+
+def selected(node, start, end):
+    if node.get_n_selections() != 1:
+        return False
+    selection = node.get_selection(0)
+    return bool(
+        selection and selection.start_offset == start and selection.end_offset == end
+    )
+
+
 def perform(node, action, text):
     if not eligible(node, action):
         return "Поле стало недоступно. Повторите команду."
     if action == "press":
         idx = button(node)
         if idx is not None and node.do_action(idx):
-            return "Запрос на нажатие передан. Проверьте результат в приложении."
+            return {
+                "verified": False,
+                "text": "Запрос на нажатие передан. Проверьте результат в приложении.",
+            }
         return "Приложение отклонило нажатие."
     if action == "select_all":
         size = node.get_character_count()
@@ -221,16 +244,22 @@ def perform(node, action, text):
             if node.get_n_selections()
             else node.add_selection(0, size)
         )
-        return "Текст выделен." if ok else "Приложение не разрешило выделение."
+        if ok:
+            return verify(lambda: selected(node, 0, size), "Текст выделен.")
+        return "Приложение не разрешило выделение."
     if action == "paste":
         offset = node.get_caret_offset()
         if offset < 0 or offset > node.get_character_count() or node.get_n_selections():
             return "Поставьте курсор в нужное место без выделения и повторите команду."
         before = node.get_character_count()
-        if node.insert_text(
-            offset, text, len(text.encode("utf-8"))
-        ) and node.get_character_count() == before + len(text):
-            return "Текст вставлен. Отправка и сохранение остаются за вами."
+        if node.insert_text(offset, text, len(text.encode("utf-8"))):
+            return verify(
+                lambda: (
+                    node.get_character_count() == before + len(text)
+                    and A.Text.get_text(node, offset, offset + len(text)) == text
+                ),
+                "Текст вставлен. Отправка и сохранение остаются за вами.",
+            )
         return "Не удалось подтвердить вставку. Проверьте поле перед повтором."
     if action == "find":
         if node.get_character_count() > 200000:
@@ -244,12 +273,18 @@ def perform(node, action, text):
             else node.add_selection(*match.span())
         )
         if ok:
-            return "Нашёл и выделил первое совпадение."
+            return verify(
+                lambda: selected(node, *match.span()),
+                "Нашёл и выделил первое совпадение.",
+            )
         return "Совпадение найдено, но приложение не разрешило выделение."
     if action in FRAME_ACTIONS:
         idx = action_id(node, (FRAME_ACTIONS[action],))
         if idx is not None and node.do_action(idx):
-            return "Запрос передан окну. Проверьте результат."
+            return {
+                "verified": False,
+                "text": "Запрос передан окну. Проверьте результат.",
+            }
         return "Приложение отклонило действие."
     if action in ("next", "previous"):
         count = node.get_child_count()
@@ -257,7 +292,10 @@ def perform(node, action, text):
             if node.is_child_selected(i):
                 index = (i + (1 if action == "next" else -1)) % count
                 if node.select_child(index):
-                    return "Запрос на переключение вкладки передан."
+                    return verify(
+                        lambda index=index: node.is_child_selected(index),
+                        "Вкладка переключена.",
+                    )
                 break
     if action in ("up", "down", "start", "end"):
         low, high, current = (
@@ -272,8 +310,16 @@ def perform(node, action, text):
             "up": max(low, current - delta),
             "down": min(high, current + delta),
         }[action]
+        if new == current:
+            return {"verified": True, "text": "Уже на границе прокрутки."}
         if node.set_current_value(new):
-            return "Запрос на прокрутку передан."
+            return verify(
+                lambda: (
+                    abs(node.get_current_value() - new)
+                    <= max(0.001, abs(new - current) * 0.02)
+                ),
+                "Прокрутка подтверждена.",
+            )
     return "Приложение не поддерживает это действие."
 
 

@@ -5,6 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import tasks
+
 APPS = {
     "калькулятор": [
         "gnome-calculator",
@@ -142,19 +144,46 @@ def legacy_steps(request):
     )
 
 
-def sequence(request):
+def sequence(request, review=None):
     from .platforms import launch
 
     steps = legacy_steps(request)
     if not steps:
         return "Выберите до пяти команд для приложений, музыки или звука. Например, «Пилот, открой редактор и выключи звук»."
-    answers = []
-    for step in steps:
-        result = launch(step)
-        answers.append(f"{step} — {result}")
-        if result != "Готово." and not result.startswith("Открываю"):
-            break
-    return "\n".join(answers)
+    import sys
+
+    from . import appmenu, pilot
+
+    def perform(step, label, more):
+        tasks.checkpoint(f"{label} · {step}")
+        if (
+            sys.platform.startswith("linux")
+            and (review or tasks.current.get())
+            and step.startswith(("открой ", "запусти "))
+        ):
+            opened = appmenu.open_app(step.split(" ", 1)[1])
+            if not opened.ok:
+                raise ValueError(opened.text)
+            if opened.app:
+                if not appmenu.wait_window(opened.app):
+                    raise ValueError(opened.text + " Окно не найдено.")
+                return f"{step} — окно доступно."
+            result = opened.text
+        else:
+            result = launch(step)
+        if not result or not result.startswith(("Готово.", "Открываю", "Переключил")):
+            raise ValueError(result or "Программа не ответила.")
+        tasks.checkpoint()
+        if review or (more and tasks.current.get()):
+            if not review or not review.confirm(
+                f"Команда «{step}» передана. Результат соответствует запросу?",
+                "Подтверждаю",
+            ):
+                raise ValueError("Результат не подтверждён.")
+            return f"{step} — подтверждено пользователем."
+        return f"{step} — команда передана."
+
+    return pilot.run_steps(steps, perform)
 
 
 def wayland():

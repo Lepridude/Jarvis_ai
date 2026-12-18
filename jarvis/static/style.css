@@ -879,3 +879,88 @@ input[type="checkbox"] {
   color: var(--cyan);
   padding: 10px;
 }
+
+#taskBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--cyan);
+}
+#stopTask {
+  flex: none;
+  border: 1px solid #673833;
+  color: #ffb5ad;
+  padding: 6px 12px;
+}
+#routinesPanel {
+  width: min(520px, 94%);
+  max-height: 92dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#routineSteps {
+  margin: 12px 0 0;
+  padding: 0;
+  counter-reset: step;
+}
+#routineSteps li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+#routineSteps li::before {
+  counter-increment: step;
+  content: counter(step);
+  color: var(--cyan);
+  text-align: center;
+  font: 14px monospace;
+}
+#routineSteps li div {
+  grid-column: 2;
+}
+#routineSteps li div:empty {
+  display: none;
+}
+#routineSteps select {
+  margin: 0;
+}
+#routinesPanel input {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #101d2a;
+}
+#routinesPanel input:read-only {
+  color: var(--muted);
+}
+#saveRoutine {
+  background: var(--cyan);
+  color: #06202b;
+}
+#deleteRoutine {
+  color: #ffb5ad;
+}
+#addStep,
+#runRoutine,
+#routineStatus {
+  color: var(--cyan);
+}
+
+#routinesPanel p {
+  margin: 8px 0;
+  font-size: 13px;
+}
+#routinesPanel .top {
+  padding: 8px 0;
+}
+#routinesPanel .journalActions {
+  margin-top: 8px;
+}
+#routineSteps select,
+#routinesPanel input {
+  padding: 8px 10px;
+}

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
-from . import linux, pilot, web
+from . import linux, pilot, tasks, web
 from .safety import looks_secret
 
 BRIDGE = Path(__file__).with_name("gnome_bridge.py")
@@ -249,6 +249,7 @@ class Launch(NamedTuple):
     ok: bool
     text: str
     choices: tuple = ()
+    app: dict | None = None
 
 
 def option(app):
@@ -256,19 +257,52 @@ def option(app):
 
 
 def launch(app):
+    tasks.checkpoint("Запускаю программу")
     if start(app):
-        return Launch(True, "Передал запрос на запуск — " + app["name"] + ".")
+        return Launch(True, "Передал запрос на запуск — " + app["name"] + ".", app=app)
     return Launch(False, "Приложение не запустилось. Обновите список в «Пилоте».")
 
 
-def select_app(choice):
+def resolve_choice(choice):
     """Resolve a click against the current menu, never as a new voice command."""
     if not isinstance(choice, dict) or type(choice.get("flatpak")) is not bool:
         raise ValueError("Выберите приложение из меню.")
     matches = [app for app in catalog() if app["id"] == choice.get("id")]
     if len(matches) != 1 or option(matches[0]) != choice:
         raise ValueError("Меню изменилось. Выберите приложение заново.")
-    return launch(matches[0]).text
+    return matches[0]
+
+
+def select_app(choice):
+    return launch(resolve_choice(choice)).text
+
+
+def wait_window(app):
+    """Wait for a matching visible window. Never infer a window from a process."""
+    from . import running
+
+    labels = {
+        normal(app["name"]),
+        normal(app["base"]),
+        normal(app["id"].removesuffix(".desktop")),
+    }
+    binary = app.get("binary") or Path(app.get("bin", "")).name
+    if binary not in ("env", "flatpak", "python3", "java", "sh", "electron", ""):
+        labels.add(normal(binary))
+    labels.discard("")
+    tasks.checkpoint("Жду окно приложения")
+    end = time.monotonic() + 3
+    for _ in range(12):
+        tasks.checkpoint()
+        try:
+            if any(normal(frame["app"]) in labels for frame in running.frames()):
+                return True
+        except ValueError:
+            return False
+        if time.monotonic() >= end:
+            break
+        tasks.pause(0.18)
+    return False
 
 
 def open_app(query):
@@ -383,10 +417,12 @@ def handle(said, review, model, key):
             + ". Полный список в разделе «Пилот → Приложения»."
         )
     if len(linux.legacy_steps(phrase.lower())) > 1:
-        return answer(linux.sequence(phrase.lower()))
+        return answer(linux.sequence(phrase.lower(), review))
     launch = OPEN.fullmatch(phrase)
     task = None
     if phrase.lower() in linux.SOUND or phrase.lower() in linux.MEDIA:
+        if phrase != command and review:
+            return answer(linux.sequence(phrase.lower(), review))
         return answer(linux.desktop(phrase.lower()))
     if launch:
         name = launch[1]
@@ -398,6 +434,10 @@ def handle(said, review, model, key):
             task = verb + " " + body
         else:
             result = open_app(name)
+            if result.app and phrase != command:
+                if wait_window(result.app):
+                    return answer(f"Окно «{result.app['name']}» доступно.")
+                return answer(result.text + " Появление окна не подтверждено.")
             response = answer(result.text)
             if result.choices:
                 response["appChoices"] = result.choices
@@ -415,6 +455,7 @@ def handle(said, review, model, key):
             "Управление полями и окнами доступно в приложении Джарвис. Запустите jarvis-ai."
         )
     steps = pilot.plan(task, model, key)
+    tasks.checkpoint()
     if launch:
         result = open_app(name)
         if not result.ok:
@@ -424,6 +465,16 @@ def handle(said, review, model, key):
                     "затем повторите действие в открытом окне."
                 )
             return answer(result.text)
-        # GIO acknowledges launch before the new window is registered.
-        time.sleep(0.9)
+        if result.app:
+            if not wait_window(result.app):
+                return answer(
+                    result.text
+                    + " Не вижу нужного окна. Вставка или поиск остановлены."
+                )
+            tasks.completed("Окно приложения доступно.")
+        elif not review.confirm(
+            result.text + " Окно нужной программы появилось?", "Да, продолжить"
+        ):
+            return answer("Открытие окна не подтверждено.")
+        tasks.checkpoint()
     return answer(review.submit(phrase, steps))

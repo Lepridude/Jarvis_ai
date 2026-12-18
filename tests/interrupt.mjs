@@ -20,3 +20,9 @@ const parts = speechParts(
 );
 assert(parts.length > 2 && parts[0].length <= 165);
 assert.equal(parts.join(" ").trim().split("Проверка").length, 13);
+import { endOfPhrase } from "../jarvis/static/interrupt.js";
+assert.equal(endOfPhrase(79, 18), false);
+assert.equal(endOfPhrase(80, 19), true);
+assert.equal(endOfPhrase(240, 32), false);
+assert.equal(endOfPhrase(241, 33), true);
+assert.equal(endOfPhrase(900, 0), true);

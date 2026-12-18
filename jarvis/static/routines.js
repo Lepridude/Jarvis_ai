@@ -1,0 +1,176 @@
+const $ = (id) => document.getElementById(id);
+
+export function setupRoutines(call, ask, busy) {
+  const panel = $("routinesPanel"),
+    picker = $("routinePicker"),
+    name = $("routineName"),
+    steps = $("routineSteps"),
+    add = $("addStep"),
+    run = $("runRoutine"),
+    save = $("saveRoutine"),
+    remove = $("deleteRoutine"),
+    status = $("routineStatus");
+  let items = [],
+    tools = {},
+    apps,
+    removing = false;
+
+  function dirty() {
+    removing = false;
+    remove.textContent = "Удалить";
+    run.disabled = true;
+    status.textContent = "Сохраните изменения перед запуском.";
+  }
+  function number() {
+    Array.from(steps.children).forEach((row, i) => {
+      row.querySelector("select").setAttribute("aria-label", "Шаг " + (i + 1));
+      row
+        .querySelector("button")
+        .setAttribute("aria-label", "Удалить шаг " + (i + 1));
+    });
+    add.disabled = steps.children.length >= 8;
+  }
+  function append(step = { action: "time", value: "" }) {
+    const row = document.createElement("li"),
+      select = document.createElement("select"),
+      drop = document.createElement("button"),
+      field = document.createElement("div");
+    for (const [action, label] of Object.entries(tools))
+      select.add(new Option(label, action));
+    select.value = step.action;
+    drop.textContent = "×";
+    drop.onclick = () => {
+      row.remove();
+      number();
+      dirty();
+    };
+    async function parameter(value) {
+      field.replaceChildren();
+      const action = select.value;
+      if (action === "open") {
+        const choices = document.createElement("select");
+        choices.setAttribute("aria-label", "Программа");
+        choices.add(new Option("Выберите приложение…", ""));
+        field.append(choices);
+        try {
+          apps ||= (await call("/apps")).apps;
+          for (const { id, name, flatpak } of apps)
+            choices.add(
+              new Option(
+                name + " · " + id,
+                JSON.stringify({ id, name, flatpak }),
+              ),
+            );
+          if (value) choices.value = JSON.stringify(value);
+          if (!choices.value) choices.selectedIndex = 0;
+        } catch {
+          status.textContent = "Не удалось получить список программ.";
+        }
+      } else if (["wait", "paste", "find"].includes(action)) {
+        const input = document.createElement("input");
+        input.placeholder =
+          action === "wait" ? "Секунды от 1 до 30" : "Текст шага";
+        input.setAttribute("aria-label", input.placeholder);
+        input.maxLength = action === "wait" ? 2 : 600;
+        input.value = value;
+        field.append(input);
+      }
+    }
+    select.onchange = () => parameter("");
+    row.append(select, drop, field);
+    steps.append(row);
+    parameter(step.value);
+    number();
+  }
+  function edit() {
+    const item = items.find((item) => item.name === picker.value);
+    name.value = item?.name || "";
+    name.readOnly = !!item;
+    remove.hidden = run.hidden = !item;
+    run.disabled = false;
+    status.textContent = "";
+    remove.textContent = "Удалить";
+    removing = false;
+    steps.replaceChildren();
+    if (item) item.steps.forEach(append);
+    else append();
+  }
+  async function refresh(data = {}) {
+    const result = await call("/routines", data);
+    items = result.items;
+    tools = result.tools;
+    picker.replaceChildren(new Option("Новый сценарий", ""));
+    for (const item of items) picker.add(new Option(item.name, item.name));
+    picker.value = data.action === "save" ? data.name : "";
+    edit();
+  }
+  $("showRoutines").onclick = async () => {
+    if (busy()) return;
+    apps = null;
+    panel.showModal();
+    status.textContent = "Загружаю…";
+    save.disabled = true;
+    try {
+      await refresh();
+      save.disabled = false;
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  picker.onchange = edit;
+  steps.oninput = name.oninput = dirty;
+  add.onclick = () => {
+    append();
+    dirty();
+  };
+  $("routinesClose").onclick = () => panel.close();
+  save.onclick = async () => {
+    const title = name.value
+      .toLowerCase()
+      .replaceAll("ё", "е")
+      .trim()
+      .replace(/\s+/g, " ");
+    if (!picker.value && items.some((item) => item.name === title)) {
+      status.textContent =
+        "Это имя занято. Выберите сценарий в списке для изменения.";
+      return;
+    }
+    save.disabled = true;
+    try {
+      const plan = Array.from(steps.children, (row) => {
+        const action = row.querySelector("select").value;
+        const value = row.querySelector("div > *")?.value || "";
+        return {
+          action,
+          value: action === "open" && value ? JSON.parse(value) : value,
+        };
+      });
+      await refresh({ action: "save", name: title, steps: plan });
+      status.textContent = "Сохранено. Скажите «Сценарий " + title + "».";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      save.disabled = false;
+    }
+  };
+  remove.onclick = async () => {
+    if (!removing) {
+      removing = true;
+      remove.textContent = "Да, удалить";
+      status.textContent = "Удалить сценарий «" + picker.value + "»?";
+      return;
+    }
+    try {
+      await refresh({ action: "delete", name: picker.value });
+      status.textContent = "Сценарий удалён.";
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  run.onclick = () => {
+    if (busy() || !picker.value) return;
+    panel.close();
+    $("pilotPanel").close();
+    ask("Сценарий " + picker.value);
+  };
+}
