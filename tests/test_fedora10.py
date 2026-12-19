@@ -175,6 +175,7 @@ class Actions(unittest.TestCase):
         review.submit.assert_not_called()
         review.choose_close.assert_not_called()
 
+    @patch("sys.platform", "linux")
     @patch("jarvis.running.tasks.pause")
     @patch("jarvis.running.xclients")
     @patch("jarvis.running.frames")
