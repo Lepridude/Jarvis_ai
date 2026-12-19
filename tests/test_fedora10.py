@@ -242,6 +242,13 @@ class Speech(unittest.TestCase):
         )
         self.assertEqual(voice.choose([], []), "")
 
+    def test_preview_wins_over_competing_live_command(self):
+        for ru, en, expected in (
+            ("пилот план в начало", "open chrome", "пилот план в начало"),
+            ("открой хром", "pilot preview scroll up", "pilot preview scroll up"),
+        ):
+            self.assertEqual(voice.choose(self.words(ru), self.words(en)), expected)
+
     @patch("jarvis.voice.ready", return_value=False)
     @patch("jarvis.voice.decode")
     def test_missing_english(self, decode, ready):

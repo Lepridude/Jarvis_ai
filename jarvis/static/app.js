@@ -1,7 +1,12 @@
 import { setupAccounts } from "./accounts.js";
 import { createTasks } from "./tasks.js";
 import { setupRoutines } from "./routines.js";
-import { endOfPhrase, interruptDetector, speechParts } from "./interrupt.js";
+import {
+  earlyRecognition,
+  endOfPhrase,
+  interruptDetector,
+  speechParts,
+} from "./interrupt.js";
 import { createJournal } from "./journal.js";
 import { setupWeather } from "./weather.js";
 import { NeuralOrb } from "./neuralOrb.js";
@@ -198,6 +203,11 @@ $("#runChecks").onclick = () => {
   if (busy) return;
   $("#pilotPanel").close();
   ask("Диагностика Джарвиса");
+};
+$("#demoPlan").onclick = () => {
+  if (busy) return;
+  $("#pilotPanel").close();
+  ask("Пилот, план следующая вкладка, затем прокрути вниз два раза");
 };
 $("#pilotClose").onclick = () => $("#pilotPanel").close();
 document.querySelectorAll("[data-task]").forEach(
@@ -471,9 +481,9 @@ let speechJob = null;
 let recognition;
 const jobs = createTasks(call, () => {
   cancelSpeech();
-  recognition?.abort();
+  recognition?.cancel();
 });
-setupRoutines(call, ask, () => busy);
+const editRoutine = setupRoutines(call, ask, () => busy);
 function cancelSpeech() {
   speechJob?.abort();
   playback?.pause();
@@ -558,7 +568,7 @@ function working(value) {
   provider.disabled = value;
   secret.disabled = value;
   for (const button of document.querySelectorAll(
-    "#send,#clear,#help,#newChat,#historyButton,#openProfile,#editProfile,[data-ask],#appChoices button",
+    "#send,#clear,#help,#newChat,#historyButton,#openProfile,#editProfile,[data-ask],#appChoices button,#planActions button",
   ))
     button.disabled = value;
   mic.disabled = conversation || (value && !capture);
@@ -612,13 +622,39 @@ function showChoices(apps, routines = false) {
   $(".scroll").scrollTop = $(".scroll").scrollHeight;
 }
 
-async function ask(text, app = null, routine) {
+function showPlan(steps) {
+  const panel = document.createElement("div");
+  panel.id = "planActions";
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", "Действия с планом");
+  const save = document.createElement("button");
+  save.textContent = "В сценарии";
+  save.onclick = () => editRoutine(steps);
+  const hint = document.createElement("small");
+  hint.textContent = info.desktop
+    ? "Каждый шаг требует подтверждения."
+    : "Запуск действий с окнами доступен в приложении Qt.";
+  panel.append(hint);
+  if (info.desktop) {
+    const run = document.createElement("button");
+    run.className = "primary";
+    run.textContent = "Выполнить…";
+    run.onclick = () => ask("Выполнить показанный план", null, null, steps);
+    panel.append(run);
+  }
+  panel.append(save);
+  $("#log").append(panel);
+  $(".scroll").scrollTop = $(".scroll").scrollHeight;
+}
+
+async function ask(text, app = null, routine, plan) {
   if (!text.trim() || busy || !info) return;
   if (capture && !wake.checked && !conversation) stop();
   const session = generation;
   working(true);
   state("normal");
   $("#appChoices")?.remove();
+  $("#planActions")?.remove();
   message(text);
   if (!app) $("#input").value = "";
   try {
@@ -629,16 +665,18 @@ async function ask(text, app = null, routine) {
       Date.now() - lastCheck > 5000
     )
       void refresh();
-    const result = app
-      ? await jobs.run("/apps", { launch: app })
-      : await jobs.run("/ask", {
-          ...journal.params(),
-          routine,
-          text,
-          history,
-          model: cloud() ? "openrouter/free" : models.value,
-          key: cloud() ? secret.value.trim() : undefined,
-        });
+    const result = plan
+      ? await jobs.run("/pilot", { steps: plan })
+      : app
+        ? await jobs.run("/apps", { launch: app })
+        : await jobs.run("/ask", {
+            ...journal.params(),
+            routine,
+            text,
+            history,
+            model: cloud() ? "openrouter/free" : models.value,
+            key: cloud() ? secret.value.trim() : undefined,
+          });
     if (result.cancelled) {
       message(
         result.text ||
@@ -652,6 +690,7 @@ async function ask(text, app = null, routine) {
     }
     const local = app || result.appChoices ? " · локально" : "";
     message(result.text, "Джарвис  /  " + result.source + local);
+    if (result.plan) showPlan(result.plan);
     if (result.appChoices) showChoices(result.appChoices);
     if (result.routineChoices)
       showChoices(result.routineChoices, result.routineVersions);
@@ -681,7 +720,7 @@ async function ask(text, app = null, routine) {
     if (session === generation) await speak(result.text);
   } catch (error) {
     message(
-      app
+      app || plan
         ? error.message
         : "Запрос не выполнен. Проверьте, запущен ли Джарвис.",
       "Система",
@@ -701,7 +740,9 @@ $("#help").onclick = () => ask("Что ты умеешь?");
 
 function stop() {
   generation++;
+  recognition?.cancel();
   if (capture) {
+    capture.decoder?.cancel();
     capture.stream.getTracks().forEach((t) => t.stop());
     capture.context.close();
   }
@@ -724,7 +765,13 @@ function stop() {
   if (!busy) state("idle");
 }
 
+function newDecoder() {
+  return earlyRecognition((pcm, signal) => call("/listen", pcm, signal));
+}
+
 function arm() {
+  capture.decoder?.cancel();
+  capture.decoder = newDecoder();
   Object.assign(capture, { blocks: [], quiet: 0, heard: false });
   $("#hint").textContent = conversation
     ? "Чат включён · говорите без обращения"
@@ -740,15 +787,17 @@ async function transcribe() {
   const handsFree = wake.checked;
   const continuous = conversation || handsFree;
   const pcm = new Blob(active.blocks);
+  const decoder = active.decoder;
+  active.decoder = null;
   if (!continuous) stop();
   if (!pcm.size) return;
   working(true);
   state("easy");
   let text = "";
   try {
-    recognition = new AbortController();
+    recognition = decoder;
     jobs.show("Распознаю речь");
-    const data = await call("/listen", pcm, recognition.signal);
+    const data = await recognition.finish(pcm);
     if (recognition.signal.aborted) return;
     if (continuous && active !== capture) return;
     text = data.text;
@@ -851,6 +900,8 @@ async function listen(talk = false) {
       if (busy) {
         const onset = c.detect(data, rms);
         if (onset) {
+          c.decoder?.cancel();
+          c.decoder = newDecoder();
           Object.assign(c, {
             blocks: onset,
             heard: true,
@@ -871,6 +922,7 @@ async function listen(talk = false) {
       } else c.quiet++;
       if ((wake.checked || conversation) && !c.heard && c.blocks.length > 10)
         c.blocks.shift();
+      if (c.heard) c.decoder.feed(c.blocks, rms, c.noise);
       if (
         (c.heard && endOfPhrase(c.blocks.length, c.quiet)) ||
         c.blocks.length >= 900
@@ -931,7 +983,10 @@ getEnglish.onclick = async () => {
     getEnglish.disabled = false;
   }
 };
-language.onchange = () => journal.save({ language: language.value });
+language.onchange = async () => {
+  if (capture) stop();
+  await journal.save({ language: language.value });
+};
 const savedProfile = await journal.init();
 language.value = savedProfile.language || "auto";
 $("#interrupt").checked = savedProfile.interrupt !== false;

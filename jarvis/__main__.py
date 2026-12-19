@@ -20,6 +20,7 @@ from . import (
     journal,
     linux,
     online,
+    pilot,
     routines,
     running,
     speech,
@@ -169,6 +170,28 @@ class Handler(BaseHTTPRequestHandler):
                     if self.path == "/task":
                         return self.send(self.server.jobs.control(owner, data))
                     return self.send(routines.manage(data))
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 400)
+            if self.path == "/pilot":
+                # A preview is data, never approval. Revalidate under current desktop
+                # capabilities and require the usual Qt review for each step.
+                if set(data) != {"job", "steps"} or not isinstance(data["job"], str):
+                    return self.send({}, 400)
+                try:
+                    with self.server.jobs.run(owner, data["job"], self.connection):
+                        steps = pilot.validate(data["steps"])
+                        if not self.server.review:
+                            raise ValueError(
+                                "Для выполнения плана откройте приложение Qt."
+                            )
+                        result = self.server.review.submit(
+                            "План из предпросмотра", steps
+                        )
+                    return self.send(
+                        {"source": "Пилот", "private": True, "text": result}
+                    )
+                except tasks.Cancelled as exc:
+                    return self.send({"cancelled": True, "text": str(exc)})
                 except ValueError as exc:
                     return self.send({"error": str(exc)}, 400)
             if self.path == "/updates":

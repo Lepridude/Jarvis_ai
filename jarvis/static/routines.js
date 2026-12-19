@@ -186,14 +186,26 @@ export function setupRoutines(call, ask, busy) {
         edit();
       }
     });
-  $("showRoutines").onclick = async () => {
+  async function open(draft) {
     if (busy()) return;
     apps = null;
     panel.showModal();
     status.textContent = "Загружаю…";
     save.disabled = true;
-    await request(() => refresh());
-  };
+    await request(async () => {
+      await refresh();
+      if (draft) {
+        steps.replaceChildren();
+        for (const { action, text } of draft) append({ action, value: text });
+        dirty();
+        if (!save.disabled)
+          status.textContent =
+            "Черновик из плана. Проверьте шаги и задайте имя.";
+      }
+    });
+    if (draft && panel.open) name.focus();
+  }
+  $("showRoutines").onclick = () => open();
   picker.onchange = edit;
   steps.oninput = name.oninput = dirty;
   add.onclick = () => {
@@ -252,4 +264,5 @@ export function setupRoutines(call, ask, busy) {
     $("pilotPanel").close();
     ask("Сценарий " + picker.value, null, expected());
   };
+  return open;
 }

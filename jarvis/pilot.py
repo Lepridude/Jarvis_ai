@@ -145,21 +145,116 @@ def validate(steps):
     return tuple(output)
 
 
-def plan(task, model, key=None):
+PREVIEW = re.compile(
+    r"^(?:(?:режим )?пилот[ ,:]+(?:покажи )?план|pilot[ ,:]+preview)\b",
+    re.IGNORECASE,
+)
+SEPARATOR = re.compile(
+    r"(?:[,;]\s*(?:(?:и затем|затем|потом|и|and then|then|and)\s+)?"
+    r"|\s+(?:и затем|затем|потом|и|and then|then|and)\s+)",
+    re.IGNORECASE,
+)
+LITERAL = re.compile(
+    r"(вставь(?: в окн[ое])?|напечатай|paste|type|найди(?: в окне)?|find(?: in (?:the )?window)?)[ :]+(.+)",
+    re.IGNORECASE,
+)
+COUNTS = {
+    word: n
+    for n, words in enumerate(DIGITS[1:5], 1)
+    for word in (*words.split(), str(n))
+}
+COUNTS.update(одну=1, две=2, twice=2)
+LOCAL_HELP = (
+    "Для локального плана выберите до четырёх действий с окном. "
+    "Например, «Пилот, план следующая вкладка, затем прокрути вниз два раза»."
+)
+
+
+def navigation(phrase):
+    phrase = " ".join(phrase.casefold().strip(" .!?").split())
+    if action := ALIASES.get(phrase):
+        return [action]
+    # Expand only bounded navigation. Never repeat typing or a button press.
+    match = re.fullmatch(
+        r"(прокрути вниз|прокрути вверх|увеличь масштаб|уменьши масштаб|scroll down|scroll up|zoom in|zoom out)"
+        r" (?:на )?(\w+)(?: раз[а]?| страниц[уы]?| times?| pages?)?",
+        phrase,
+    )
+    if not match:
+        return None
+    if match[2] not in COUNTS:
+        raise ValueError(LOCAL_HELP)
+    return [ALIASES[match[1]]] * COUNTS[match[2]]
+
+
+def instant_steps(task):
+    """Match the whole request. A literal consumes everything up to the end."""
     if not task.strip() or len(task) > 1200 or looks_secret(task):
         raise ValueError(ERROR)
-    if action := ALIASES.get(task.lower().strip(" .!?")):
-        return validate([{"action": action}])
-    match = re.fullmatch(r"(вставь|найди)(?: в окне)?[ :]+(.+)", task, re.IGNORECASE)
-    if match:
-        return validate(
-            [
-                {
-                    "action": "paste" if match[1].lower() == "вставь" else "find",
-                    "text": match[2],
-                }
-            ]
+    steps = []
+    rest = task.strip()
+    while True:
+        if literal := LITERAL.fullmatch(rest):
+            action = (
+                "find"
+                if literal[1].casefold().startswith(("найди", "find"))
+                else "paste"
+            )
+            steps.append({"action": action, "text": literal[2]})
+            break
+        split = SEPARATOR.search(rest)
+        part = rest[: split.start()] if split else rest
+        actions = navigation(part)
+        if not actions:
+            if steps:
+                raise ValueError(LOCAL_HELP)
+            return None
+        steps.extend({"action": action} for action in actions)
+        if not split:
+            break
+        if len(steps) >= 4:
+            raise ValueError(LOCAL_HELP)
+        rest = rest[split.end() :]
+    if len(steps) > 4:
+        raise ValueError(LOCAL_HELP)
+    return validate(steps)
+
+
+def preview(said, model, key):
+    """A reserved route: even unsupported requests must never reach live tools."""
+    prefix = PREVIEW.match(said)
+    if not prefix:
+        return None
+    task = said[prefix.end() :].lstrip(" ,:")
+    ai = re.match(r"(?:с ии|with ai)\b", task, re.IGNORECASE)
+    if ai:
+        task = task[ai.end() :].lstrip(" ,:")
+    if not task:
+        raise ValueError(LOCAL_HELP)
+    tasks.checkpoint("Готовлю план без выполнения")
+    steps = plan(task, model, key) if ai else instant_steps(task)
+    if not steps:
+        raise ValueError(LOCAL_HELP)
+    tasks.checkpoint()
+    lines = ["Предпросмотр. Ничего не выполнено."]
+    for number, (action, text) in enumerate(steps, 1):
+        detail = f" — «{text}»" if text else ""
+        lines.append(f"{number}. {LABELS[action]}{detail}")
+    if any(text for _, text in steps):
+        lines.append(
+            "Проверьте текст и поле ввода. Выполнение может заменить буфер обмена."
         )
+    return {
+        "source": "Пилот · план с ИИ" if ai else "Пилот · локальный план",
+        "private": True,
+        "text": "\n".join(lines),
+        "plan": [{"action": action, "text": text} for action, text in steps],
+    }
+
+
+def plan(task, model, key=None):
+    if steps := instant_steps(task):
+        return steps
     if re.match(r"^(составь|подготовь|напиши)\b", task, re.IGNORECASE):
         draft = brain.chat(
             task,

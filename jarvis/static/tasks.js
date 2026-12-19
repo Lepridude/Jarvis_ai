@@ -15,18 +15,33 @@ export function createTasks(call, cancelSpeech) {
     task.stopping = true;
     show("Останавливаю…");
     if (!task.id) return;
-    try {
-      const result = await call("/task", { action: "stop", id: task.id });
-      if (active !== task || !result.stopped) return;
-      task.steps = result.steps;
-      task.pending = result.pending;
-      task.controller.abort();
-    } catch {
-      if (active === task) {
-        task.stopping = false;
-        show("Отмена не подтверждена. Повторите.");
+    // A lost stop reply must never restart the heartbeat. Retrying the
+    // same job ID is idempotent and cannot cancel the next task.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 350);
+      try {
+        const result = await call(
+          "/task",
+          { action: "stop", id: task.id },
+          request.signal,
+        );
+        if (active !== task) return;
+        if (result.stopped) {
+          task.steps = result.steps;
+          task.pending = result.pending;
+          task.controller.abort();
+          return;
+        }
+        if (result.done) return; // The original request carries its final result.
+      } catch {
+        if (active !== task) return;
+      } finally {
+        clearTimeout(timeout);
       }
     }
+    task.unconfirmed = true;
+    task.controller.abort();
   }
   button.onclick = stop;
   window.addEventListener("pagehide", stop);
@@ -57,7 +72,12 @@ export function createTasks(call, cancelSpeech) {
         });
 
         if (active !== task || task.stopping || state.done) return;
-        show(state.stage);
+        task.steps = state.steps;
+        show(
+          state.steps?.length
+            ? "Готово шагов — " + state.steps.length + " · " + state.stage
+            : state.stage,
+        );
         if (background && document.hidden) {
           void poll();
           return;
@@ -70,7 +90,8 @@ export function createTasks(call, cancelSpeech) {
     try {
       task.id = (await call("/task", { action: "begin" })).id;
       if (task.stopping) {
-        await call("/task", { action: "stop", id: task.id });
+        // No work has been dispatched. An unused reservation also expires.
+        void call("/task", { action: "stop", id: task.id }).catch(() => {});
         return { cancelled: true };
       }
       timer = setTimeout(poll, 350);
@@ -82,12 +103,14 @@ export function createTasks(call, cancelSpeech) {
       );
     } catch (error) {
       if (!task.controller.signal.aborted) throw error;
-      if (task.pending)
+      if (task.pending || task.unconfirmed)
         return {
           cancelled: true,
           text: [
             ...(task.steps || []),
-            "Остановка запрошена. Уже переданная операция может завершиться.",
+            task.unconfirmed
+              ? "Сервер не подтвердил остановку. Связь с задачей прервана. Проверьте результат."
+              : "Остановка запрошена. Уже переданная операция может завершиться.",
           ].join("\n"),
         };
       return { cancelled: true, steps: task.steps };

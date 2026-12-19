@@ -52,3 +52,49 @@ export function speechParts(text) {
 export function endOfPhrase(blocks, quiet) {
   return blocks >= 900 || quiet >= (blocks - quiet < 100 ? 19 : 33);
 }
+
+// One speculative Vosk pass per utterance. Only finish() can return text.
+// Even a soft continuation below the normal speech threshold invalidates it.
+export function earlyRecognition(decode) {
+  const controller = new AbortController();
+  let quiet = 0,
+    pending,
+    attempted = false;
+  function cancel() {
+    controller.abort();
+    pending = null;
+  }
+  return {
+    cancel,
+    feed(blocks, rms, noise) {
+      if (controller.signal.aborted) return;
+      const threshold = Math.min(150, Math.max(35, noise * 1.8));
+      if (rms > threshold) {
+        quiet = 0;
+        if (pending) {
+          pending.controller.abort();
+          pending = null;
+        }
+        return;
+      }
+      // Eight 32 ms blocks leave 352–800 ms before normal end-of-phrase.
+      if (++quiet !== 8 || attempted || blocks.length < 14) return;
+      attempted = true;
+      const trial = new AbortController();
+      controller.signal.addEventListener("abort", () => trial.abort(), {
+        once: true,
+      });
+      pending = {
+        controller: trial,
+        result: decode(new Blob(blocks), trial.signal).catch(() => null),
+      };
+    },
+    async finish(pcm) {
+      const result = pending && (await pending.result);
+      if (controller.signal.aborted) return null;
+      if (result?.text) return result;
+      return decode(pcm, controller.signal);
+    },
+    signal: controller.signal,
+  };
+}

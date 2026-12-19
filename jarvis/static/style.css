@@ -964,3 +964,35 @@ input[type="checkbox"] {
 #routinesPanel input {
   padding: 8px 10px;
 }
+
+.planTools,
+#planActions {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #101d2a;
+}
+.planTools {
+  margin-top: 12px;
+}
+.planTools p {
+  margin: 6px 0 0;
+}
+.planTools button,
+#planActions button:not(.primary) {
+  color: var(--cyan);
+}
+#planActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -6px 0 20px;
+}
+#planActions .primary {
+  width: auto;
+  margin: 0;
+}
+#planActions small {
+  width: 100%;
+  color: var(--muted);
+}

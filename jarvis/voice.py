@@ -132,6 +132,14 @@ def choose(ru, en):
         return russian
     if re.match(r"^(?:do not|don't|never)\b", english) and confidence(en) > 0.8:
         return english
+    # In auto mode a preview must win over a competing live action.
+    if re.match(
+        r"^(?:(?:джарвис|джервис|помощник) )?(?:режим )?пилот (?:покажи )?план\b",
+        russian,
+    ):
+        return russian
+    if re.match(r"^(?:jarvis )?pilot preview\b", english):
+        return english
     if head := re.match(RU, russian):
         if (
             en

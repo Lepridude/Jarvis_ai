@@ -70,3 +70,30 @@ await new Promise(setImmediate);
 calls.at(-1)({ text: "ok" });
 assert.deepEqual(await last, { text: "ok" });
 assert.equal(jobs.active(), false);
+
+// Dropping a cancellation request must not let a status poll resume the task.
+for (const losses of [1, 2]) {
+  const attempts = [];
+  const retrying = createTasks(
+    async (path, data, signal) => {
+      if (path === "/task") {
+        if (data.action === "begin") return { id: "reserved" };
+        attempts.push(data);
+        if (attempts.length <= losses) throw Error("lost stop request");
+        return { stopped: true, steps: ["1. OK"] };
+      }
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(Error("aborted")));
+      });
+    },
+    () => {},
+  );
+  const task = retrying.run("/pilot", {});
+  await new Promise(setImmediate);
+  await retrying.stop();
+  const result = await task;
+  assert.equal(result.cancelled, true);
+  assert.deepEqual(attempts, Array(2).fill({ action: "stop", id: "reserved" }));
+  if (losses === 2) assert.match(result.text, /не подтвердил остановку/);
+  else assert.deepEqual(result.steps, ["1. OK"]);
+}
