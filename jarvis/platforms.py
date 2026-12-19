@@ -1,11 +1,13 @@
 """Portable launchers, system information and offline speech output."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import webbrowser
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -43,6 +45,10 @@ def launch(command):
         if command.startswith(("открой ", "запусти ")):
             name = command.split(" ", 1)[1]
             if name not in linux.APPS:
+                if sys.platform == "darwin":
+                    from . import appmenu
+
+                    return appmenu.open_app(name).text
                 return "Откройте приложение вручную и выберите его через «Пилот»."
             if name == "браузер":
                 if not webbrowser.open("https://duckduckgo.com/"):
@@ -134,16 +140,42 @@ $bytes = $stream.ToArray()
 """
 
 
-def synthesize(text):
+@lru_cache(maxsize=1)
+def mac_voices():
+    """Only names advertised by the system may reach say -v."""
+    voices = {"ru": [], "en": []}
+    try:
+        listing = subprocess.run(
+            ["/usr/bin/say", "-v", "?"], capture_output=True, check=True, timeout=4
+        ).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return voices
+    for line in listing.splitlines():
+        match = re.match(r"^(.+?)\s+(ru|en)[_-][A-Z]{2}\s+#", line.strip())
+        if match:
+            name = match[1].strip()
+            names = voices[match[2]]
+            if name.isprintable() and not name.startswith("-") and name not in names:
+                names.append(name)
+    return voices
+
+
+def synthesize(text, *, voice=None, speed="normal", language="ru"):
     raw = text[:1500].encode("utf-8")
     if sys.platform == "darwin":
+        names = mac_voices()[language]
+        if voice and voice not in names:
+            raise ValueError("Голос недоступен. Выберите другой голос macOS.")
+        if not voice and names:
+            voice = "Milena" if "Milena" in names else names[0]
         with tempfile.TemporaryDirectory() as folder:
             wav = Path(folder) / "answer.wav"
             subprocess.run(
                 [
                     "/usr/bin/say",
-                    "-v",
-                    "Milena",
+                    *(["-v", voice] if voice else []),
+                    "-r",
+                    {"slow": "145", "normal": "175", "fast": "210"}[speed],
                     "--file-format=WAVE",
                     "--data-format=LEI16@22050",
                     "-o",

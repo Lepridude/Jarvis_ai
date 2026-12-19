@@ -1,4 +1,4 @@
-"""Offline neural speech for Linux. Piper is invoked as a separate CLI."""
+"""Offline speech for Linux and macOS. Piper is invoked as a separate CLI."""
 
 import hashlib
 import http.client
@@ -51,9 +51,8 @@ _play = threading.Lock()
 
 def supported():
     return (
-        sys.platform.startswith("linux")
-        and importlib.util.find_spec("piper") is not None
-    )
+        sys.platform.startswith("linux") or sys.platform == "darwin"
+    ) and importlib.util.find_spec("piper_tts") is not None
 
 
 def folder():
@@ -71,16 +70,27 @@ def installed(name):
     return path.is_file() and path.with_suffix(".onnx.json").is_file()
 
 
+def valid_voice(name, english=False, *, verify=False):
+    if not isinstance(name, str):
+        return False
+    if sys.platform == "darwin" and name.startswith("mac:") and name[4:]:
+        return (
+            not verify or name[4:] in platforms.mac_voices()["en" if english else "ru"]
+        )
+    if english:
+        return name in ENGLISH or not name
+    return name == "system" or (name in VOICES and name not in ENGLISH)
+
+
 def settings():
     try:
         data = json.loads(
             (storage.account_dir() / "speech.json").read_text(encoding="utf-8")
         )
         if (
-            data["voice"] in (*VOICES, "system")
-            and data["voice"] not in ENGLISH
+            valid_voice(data["voice"])
             and data["speed"] in SPEED
-            and data.get("english", "") in (*ENGLISH, "")
+            and valid_voice(data.get("english", ""), True)
         ):
             return data["voice"], data["speed"], data.get("english", "")
     except (OSError, ValueError, TypeError, KeyError):
@@ -92,15 +102,24 @@ def preferences():
     return settings()[:2]
 
 
-def status():
+def status(*, quick=False):
     name, speed, english = settings()
-    ready = [key for key in VOICES if installed(key)] if supported() else []
+    piper = supported()
+    mac = sys.platform == "darwin"
+    if mac and not piper:
+        if name in VOICES:
+            name = "system"
+        if english in VOICES:
+            english = ""
+    ready = [key for key in VOICES if installed(key)] if piper else []
     return {
         "voice": name,
         "speed": speed,
         "installed": ready,
         "english": english,
-        "supported": supported(),
+        "supported": piper or mac,
+        "piper": piper,
+        "native": platforms.mac_voices() if mac and not quick else None,
         "system": platforms.has_voice(),
     }
 
@@ -159,21 +178,17 @@ def install(name):
 
 def configure(name, speed, english=""):
     if (
-        not isinstance(name, str)
-        or name not in (*VOICES, "system")
-        or name in ENGLISH
-        or not isinstance(english, str)
-        or english not in (*ENGLISH, "")
+        not valid_voice(name, verify=True)
+        or not valid_voice(english, True, verify=True)
         or not isinstance(speed, str)
         or speed not in SPEED
     ):
         raise ValueError("Проверьте голос и темп.")
-    if name != "system" or english:
+    for key in (name, english):
+        if key not in VOICES:
+            continue
         try:
-            if name != "system":
-                install(name)
-            if english:
-                install(english)
+            install(key)
         except (OSError, http.client.HTTPException) as exc:
             raise ValueError(
                 "Не удалось скачать голос с Hugging Face. Проверьте сеть и повторите."
@@ -211,6 +226,13 @@ def render(text):
     name, speed, english = settings()
     if english and is_english(text):
         name = english
+    if sys.platform == "darwin" and (name == "system" or name.startswith("mac:")):
+        return platforms.synthesize(
+            text,
+            voice=name[4:] if name.startswith("mac:") else None,
+            speed=speed,
+            language="en" if name == english else "ru",
+        )
     if name == "system" or not supported() or not installed(name):
         return platforms.synthesize(text)
     with _play:
@@ -218,7 +240,7 @@ def render(text):
             [
                 sys.executable,
                 "-m",
-                "piper",
+                "piper_tts",
                 "-m",
                 str(model(name)),
                 "--length-scale",
@@ -247,11 +269,11 @@ def render(text):
 
 if __name__ == "__main__" and supported():
     chosen, _ = preferences()
-    if chosen != "system":
+    if chosen in VOICES:
         try:
             install(chosen)
             print("Локальная озвучка готова.", VOICES[chosen][0])
         except (OSError, ValueError, http.client.HTTPException):
             print(
-                "Не удалось скачать нейроголос. Доступен eSpeak NG. Повторите загрузку в настройках."
+                "Не удалось скачать нейроголос. Доступен системный голос. Повторите загрузку в настройках."
             )

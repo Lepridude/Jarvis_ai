@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+import sys
 import time
 from contextlib import contextmanager
 
@@ -17,7 +18,7 @@ DEFAULTS = {
     "history": True,
     "audio": False,
     "language": "auto",
-    "light": False,
+    "light": sys.platform == "darwin",
     "interrupt": True,
     "model": "",
 }

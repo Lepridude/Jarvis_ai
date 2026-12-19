@@ -164,7 +164,10 @@ class Actions(unittest.TestCase):
         review = Mock()
         for platform in ("darwin", "win32"):
             with self.subTest(platform=platform), patch("sys.platform", platform):
-                for phrase in ("Покажи кнопки", "open calculator", "Закрой окно"):
+                unsupported = ["Покажи кнопки", "Закрой окно"]
+                if platform == "win32":
+                    unsupported.append("open calculator")
+                for phrase in unsupported:
                     self.assertIsNone(
                         appmenu.handle(phrase, review, brain.DEFAULT, None)
                     )

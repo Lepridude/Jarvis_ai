@@ -19,6 +19,7 @@ from . import (
     brain,
     journal,
     linux,
+    macapps,
     online,
     pilot,
     routines,
@@ -214,7 +215,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(
                         {"error": str(exc) or "Ошибка проверки выпуска."}, 400
                     )
-            if self.path == "/apps" and sys.platform.startswith("linux"):
+            if self.path == "/apps" and (
+                sys.platform.startswith("linux") or sys.platform == "darwin"
+            ):
                 try:
                     if data:
                         identifier = data.pop("job", None)
@@ -232,7 +235,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(
                             {"source": "Приложения", "private": True, "text": message}
                         )
-                    processes = running.active_names()
+                    mac = sys.platform == "darwin"
+                    processes = (
+                        {key for key, _ in macapps.running().values()}
+                        if mac
+                        else running.active_names()
+                    )
                     return self.send(
                         {
                             "apps": [
@@ -240,9 +248,13 @@ class Handler(BaseHTTPRequestHandler):
                                     **appmenu.option(a),
                                     "base": a["base"],
                                     "aliases": appmenu.aliases(a),
-                                    "active": running.is_running(a, processes),
+                                    "active": a["id"] in processes
+                                    if mac
+                                    else running.is_running(a, processes),
                                 }
-                                for a in appmenu.preview()
+                                for a in (
+                                    appmenu.catalog() if mac else appmenu.preview()
+                                )
                             ]
                         }
                     )
@@ -276,11 +288,20 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(speech.status())
                 except ValueError as exc:
                     return self.send({"error": str(exc)}, 400)
+            if self.path == "/warmup" and sys.platform == "darwin":
+                voice.preload()
+                return self.send({})
             if self.path == "/status":
-                status = brain.probe()
-                sound = speech.status()
+                quick = sys.platform == "darwin" and data.get("quick") is True
+                status = (
+                    {"available": [], "connected": False, "detail": "Проверяю Ollama…"}
+                    if quick
+                    else brain.probe()
+                )
+                sound = speech.status(quick=quick)
                 return self.send(
                     {
+                        "quick": quick,
                         "models": list(
                             dict.fromkeys([*brain.MODELS, *status["available"]])
                         ),
@@ -417,6 +438,9 @@ def main():
     if args.diagnose:
         status = brain.probe()
         sound = speech.status()
+        if sys.platform == "darwin":
+            print("Приложения macOS —", len(macapps.catalog()))
+            print("Голоса macOS —", ", ".join(sound["native"]["ru"]) or "системный")
         if sys.platform.startswith("linux"):
             print(
                 linux.distribution(),
@@ -455,7 +479,8 @@ def main():
         model = brain.probe().get("auto", brain.DEFAULT)
         print(assistant.reply(args.ask, [], model)["text"])
         return
-    voice.preload()
+    if sys.platform != "darwin":
+        voice.preload()
     with Server(args.port) as server:
         if not args.no_browser and not args.browser:
             if importlib.util.find_spec("PySide6"):

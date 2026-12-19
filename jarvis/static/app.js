@@ -54,38 +54,50 @@ light.onchange = () => {
   journal.save({ light: light.checked });
   applyLight();
 };
+const canvas = $("canvas"),
+  fallback = $(".fallback");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+let scheduled;
 function applyLight() {
-  if (!light.checked && orb === undefined)
-    orb = NeuralOrb.create($("canvas"), 62000);
-  $("canvas").hidden = light.checked;
-  $(".fallback").hidden = !light.checked && !!orb;
-  if (!light.checked) requestAnimationFrame(frame);
+  clearTimeout(scheduled);
+  const mac = info?.platform === "darwin";
+  if (!light.checked && orb === undefined) {
+    if (mac) canvas.width = canvas.height = 384;
+    orb = NeuralOrb.create(canvas, mac ? 18000 : 62000);
+  }
+  canvas.hidden = light.checked || !orb || orb.contextLost;
+  fallback.hidden = !canvas.hidden;
+  if (!canvas.hidden && !document.hidden) frame();
 }
-function frame(now) {
-  if (light.checked) return;
+function frame() {
+  if (light.checked || document.hidden) return;
   if (!orb || orb.contextLost) {
-    $(".fallback").hidden = false;
+    fallback.hidden = false;
     return;
   }
-  $(".fallback").hidden = true;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (now - last > (reduced ? 1000 : phase === "idle" ? 85 : 45) || !last) {
-    const dt = (now - last) / 1000;
-    last = now;
-    orb.render({
-      t: reduced ? 1 : now / 1000,
-      dt: reduced ? 0 : dt,
-      params: params.step(phase, dt),
-      stateAge: (now - since) / 1000,
-      amp: phase === "speak" ? 0.5 + 0.4 * Math.sin(now / 90) : 0,
-      listen: level,
-      sinceWake: Infinity,
-      sinceDone: Infinity,
-      accent: "#36cdff",
-    });
-  }
-  requestAnimationFrame(frame);
+  const now = performance.now();
+  const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
+  last = now;
+  orb.render({
+    t: reduced.matches ? 1 : now / 1000,
+    dt: reduced.matches ? 0 : dt,
+    params: params.step(phase, dt),
+    stateAge: (now - since) / 1000,
+    amp: phase === "speak" ? 0.5 + 0.4 * Math.sin(now / 90) : 0,
+    listen: level,
+    sinceWake: Infinity,
+    sinceDone: Infinity,
+    accent: "#36cdff",
+  });
+  const idle = info?.platform === "darwin" ? 180 : 90;
+  scheduled = setTimeout(
+    frame,
+    reduced.matches ? 1000 : phase === "idle" ? idle : 50,
+  );
 }
+document.addEventListener("visibilitychange", () => {
+  if (orb) applyLight();
+});
 
 async function call(path, data = {}, signal, audio) {
   const pcm = path === "/listen" || path === "/listen-stop";
@@ -250,20 +262,38 @@ const speaker = $("#speaker"),
   englishVoice = $("#englishVoice"),
   tempo = $("#tempo"),
   preview = $("#preview");
+function setupMacVoices(sound) {
+  const system = speaker.querySelector('[value="system"]');
+  system.textContent = "macOS · автоматически";
+  if (!sound.piper) {
+    for (const select of [speaker, englishVoice])
+      for (const option of Array.from(select.options))
+        if (option.value && option.value !== "system") option.remove();
+  }
+  for (const [select, names] of [
+    [speaker, sound.native.ru],
+    [englishVoice, sound.native.en],
+  ]) {
+    for (const name of names)
+      select.add(new Option(name + " · macOS", "mac:" + name));
+  }
+}
 function speechHint() {
-  const system = speaker.value === "system";
+  const native = (name) => name === "system" || name.startsWith("mac:");
+  const system = native(speaker.value);
   const missing = [speaker.value, englishVoice.value].filter(
-    (name) =>
-      name && name !== "system" && !info.speech.installed.includes(name),
+    (name) => name && !native(name) && !info.speech.installed.includes(name),
   ).length;
-  tempo.disabled = system && !englishVoice.value;
+  tempo.disabled = info.platform !== "darwin" && system && !englishVoice.value;
   preview.textContent = missing
     ? "Скачать · " + missing * 61 + " МБ и послушать"
     : "Сохранить и послушать";
   $("#ttsInfo").textContent = missing
     ? "Модели загрузятся с Hugging Face один раз. Озвучка работает на компьютере."
     : system
-      ? "Системная озвучка eSpeak NG."
+      ? info.platform === "darwin"
+        ? "Голоса macOS работают локально. Дополнительные голоса доступны в настройках универсального доступа macOS."
+        : "Системная озвучка eSpeak NG."
       : "Piper · Голос работает локально. Для чтения ответов включите динамик.";
   if (speaker.value === "ruslan" || englishVoice.value === "ryan")
     $("#ttsInfo").textContent +=
@@ -306,17 +336,25 @@ preview.onclick = async () => {
     working(false);
   }
 };
-async function refresh() {
+async function refresh(quick = false) {
   if (refreshing) return;
   refreshing = true;
   try {
-    info = await call("/status");
+    info = await call("/status", quick === true ? { quick: true } : {});
     $("#platform").textContent =
       info.distribution?.toUpperCase() ||
       { darwin: "macOS", win32: "WINDOWS", linux: "LINUX" }[info.platform] ||
       "DESKTOP";
     $("#desktopHint").hidden = info.desktop;
-    $("#appSection").hidden = info.platform !== "linux";
+    const mac = info.platform === "darwin";
+    $("#appSection").hidden = !mac && info.platform !== "linux";
+    $("#macAppsHint").hidden = !mac;
+    for (const item of document.querySelectorAll(".linuxOnly"))
+      item.hidden = mac;
+    if (mac) {
+      $("#pilotMore").textContent =
+        "Для управления окнами разрешите универсальный доступ. Для анализа окна нужны разрешение на запись экрана и локальная qwen3-vl:2b.";
+    }
     $("#updateSection").hidden = !info.fedora;
     $("#version").textContent = "Jarvis AI · " + info.version;
     if (info.wayland) {
@@ -328,9 +366,12 @@ async function refresh() {
       $('[data-task^="Посмотри окно"]').textContent = "Выбрать снимок";
     }
     const preferred = journal.preferred();
-    const selected = info.available.includes(preferred)
-      ? preferred
-      : info.default;
+    const selected =
+      info.quick && preferred
+        ? preferred
+        : info.available.includes(preferred)
+          ? preferred
+          : info.default;
     $("#autoModel").checked = !preferred;
     const recommended = info.ollama.recommended;
     $("#betterModel").hidden =
@@ -354,6 +395,8 @@ async function refresh() {
           ),
       ),
     );
+    if (info.quick && !info.models.includes(selected))
+      models.add(new Option(selected, selected));
     models.value = selected;
     modelStatus();
     wake.disabled = !info.stt || conversation || busy;
@@ -361,11 +404,16 @@ async function refresh() {
     if (!info.stt)
       $("#voiceInfo").textContent =
         "Для голоса запустите установщик Jarvis AI.";
-    if (info.speech.supported) {
+    if (info.quick) {
+      $("#ttsInfo").textContent = "Загружаю список голосов…";
+    } else if (info.speech.supported) {
       $("#speechOptions").hidden = false;
       if (!configured) {
+        if (mac) setupMacVoices(info.speech);
         speaker.value = info.speech.voice;
+        if (!speaker.value) speaker.value = "system";
         englishVoice.value = info.speech.english || "";
+        if (englishVoice.selectedIndex < 0) englishVoice.value = "";
         tempo.value = info.speech.speed;
         configured = true;
       }
@@ -848,6 +896,7 @@ async function listen(talk = false) {
   }
   if (opening || busy || capture) return;
   opening = true;
+  if (info.platform === "darwin") void call("/warmup").catch(() => {});
   const session = ++generation;
   conversation = talk;
   if (talk) {
@@ -993,10 +1042,11 @@ $("#interrupt").checked = savedProfile.interrupt !== false;
 $("#interrupt").onchange = () =>
   journal.save({ interrupt: $("#interrupt").checked });
 light.checked = !!savedProfile.light;
+await refresh(true);
 applyLight();
-await refresh();
 if (savedProfile.audio && info?.tts) audioEnabled(true);
 working(false);
+if (info?.quick) void refresh();
 let polling = false;
 setInterval(async () => {
   if (

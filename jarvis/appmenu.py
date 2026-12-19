@@ -1,4 +1,4 @@
-"""Local application discovery and explicit voice commands for Linux."""
+"""Local application discovery and explicit voice commands for Linux and macOS."""
 
 import configparser
 import difflib
@@ -14,7 +14,7 @@ from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
-from . import linux, pilot, tasks, web
+from . import linux, macapps, pilot, tasks, web
 from .safety import looks_secret
 
 BRIDGE = Path(__file__).with_name("gnome_bridge.py")
@@ -117,6 +117,8 @@ def call(op, **data):
 
 
 def catalog():
+    if sys.platform == "darwin":
+        return macapps.catalog()
     if not sys.platform.startswith("linux"):
         return []
     try:
@@ -238,6 +240,8 @@ def preview():
 
 def start(app):
     tasks.checkpoint()
+    if sys.platform == "darwin":
+        return macapps.start(app)
     if "bin" not in app and "flatID" not in app:
         return call("launch", id=app["id"])
     args = [app["bin"]] if "bin" in app else ["flatpak", "run", app["flatID"]]
@@ -258,6 +262,8 @@ def start(app):
 
 
 def aliases(app):
+    if sys.platform == "darwin":
+        return app["aliases"]
     return [
         alias
         for group, words in NAMES.items()
@@ -280,6 +286,15 @@ def match(query, apps):
     if not key:
         return []
 
+    if sys.platform == "darwin":
+        return [
+            app
+            for app in apps
+            if any(
+                key == normal(word)
+                for word in (app["name"], app["base"], *app["aliases"])
+            )
+        ]
     if selected := [a for a in apps if query.casefold() == a["id"].casefold()]:
         return selected
     exact = [
@@ -326,6 +341,9 @@ def resolve_choice(choice, apps=None):
     if apps is None:
         apps = catalog()
     matches = [app for app in apps if app["id"] == choice.get("id")]
+    if sys.platform == "darwin":
+        # Xcode and other apps may have several named versions with one bundle ID.
+        matches = [app for app in matches if option(app) == choice]
     if len(matches) != 1 or option(matches[0]) != choice:
         raise ValueError("Меню изменилось. Выберите приложение заново.")
     return matches[0]
@@ -406,6 +424,8 @@ def wait_window(app):
     from . import running
 
     tasks.checkpoint("Жду окно приложения")
+    if sys.platform == "darwin" and "path" in app:
+        return macapps.wait_window(app)
     end = time.monotonic() + 3
     for _ in range(12):
         tasks.checkpoint()
@@ -459,14 +479,8 @@ def open_app(query):
     if choices:
         return launch(choices[0])
     name = query.lower()
-    if name in linux.APPS or name in (
-        "телеграм",
-        "телеграмм",
-        "telegram",
-        "телегу",
-        "телега",
-        "тг",
-    ):
+    telegram = ("телеграм", "телеграмм", "telegram", "телегу", "телега", "тг")
+    if sys.platform.startswith("linux") and (name in linux.APPS or name in telegram):
         if name in ("телегу", "телега", "тг"):
             name = "телеграм"
         tasks.checkpoint()
@@ -493,7 +507,8 @@ def open_app(query):
 
 
 def handle(said, review, model, key):
-    if not sys.platform.startswith("linux"):
+    mac = sys.platform == "darwin"
+    if not mac and not sys.platform.startswith("linux"):
         return None
     said = re.sub(
         r"^(?:please[ ,]+)?(?:open|launch|start)(?: the)?(?: app| application)? ",
@@ -530,20 +545,25 @@ def handle(said, review, model, key):
 
     from . import running, updates
 
-    if phrase.casefold() in (
+    if mac and phrase.casefold() in running.LIST:
+        names = sorted({name for _, name in macapps.running().values()})
+        return answer(
+            "Запущены — " + ", ".join(names) if names else "Нет видимых приложений."
+        )
+    if not mac and phrase.casefold() in (
         "обнови приложения",
         "обнови программы",
         "открой центр обновлений",
         "проверь обновления программ",
     ):
         return answer(updates.system_updates())
-    if steps := pilot.direct(phrase):
+    if not mac and (steps := pilot.direct(phrase)):
         if review is None:
             return answer(
                 "Для выбора элемента и подтверждения откройте приложение Джарвис."
             )
         return answer(review.submit(phrase, steps))
-    if result := running.handle(phrase, review):
+    if not mac and (result := running.handle(phrase, review)):
         return answer(result)
     if phrase.lower() in LIST:
         apps = catalog()
@@ -557,11 +577,15 @@ def handle(said, review, model, key):
     launch = OPEN.fullmatch(phrase)
     task = None
     if phrase.lower() in linux.SOUND or phrase.lower() in linux.MEDIA:
+        if mac:
+            return None
         if phrase != command and review:
             return answer(linux.sequence(phrase.lower(), review))
         return answer(linux.desktop(phrase.lower()))
     if launch:
         name = launch[1]
+        if mac and name.casefold() == "домашнюю папку":
+            return None
         if action := ACTION.fullmatch(name):
             name, verb, body = action.groups()
             verb = {"напечатай": "вставь", "напиши": "вставь"}.get(

@@ -383,7 +383,7 @@
           <option value="alba">Alba · британский</option>
           <option value="ryan">Ryan · американский</option>
         </select>
-        <label for="tempo">Темп нейроголоса</label>
+        <label for="tempo">Темп речи</label>
         <select id="tempo">
           <option value="slow">Размеренный</option>
           <option value="normal">Обычный</option>
@@ -475,14 +475,22 @@
       <section id="appSection" hidden>
         <button id="showApps">Приложения</button>
         <button id="runChecks">Диагностика</button>
+        <p id="macAppsHint" hidden>
+          Скажите «Открой Сафари», «Запусти Телеграм» или «Open Xcode». Можно
+          выбрать приложение из списка и добавить его в сценарий.
+        </p>
         <div class="examples">
           <button data-task="Какие программы открыты?">
             Список открытых программ</button
-          ><button data-task="Покажи кнопки">Выбрать кнопку</button>
-          <button data-task="Выдели всё">Выделить всё</button>
-          <button data-task="Закрой окно">Закрыть окно</button>
+          ><button class="linuxOnly" data-task="Покажи кнопки">
+            Выбрать кнопку
+          </button>
+          <button class="linuxOnly" data-task="Выдели всё">Выделить всё</button>
+          <button class="linuxOnly" data-task="Закрой окно">
+            Закрыть окно
+          </button>
         </div>
-        <p>
+        <p class="linuxOnly">
           <span
             >«Включи Chrome», «Open calculator», «Нажми кнопку Семь» или «Close
             Firefox». Для кнопок и закрытия выберите цель и подтвердите

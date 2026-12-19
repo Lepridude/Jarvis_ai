@@ -20,7 +20,11 @@ TOOLS = {
     "reminders": "Мои напоминания",
     "notes": "Мои заметки",
     "wait": "Пауза в секундах",
-    **({"open": "Открыть программу"} if sys.platform.startswith("linux") else {}),
+    **(
+        {"open": "Открыть программу"}
+        if sys.platform.startswith("linux") or sys.platform == "darwin"
+        else {}
+    ),
     **pilot.LABELS,
 }
 

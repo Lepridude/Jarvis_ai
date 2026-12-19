@@ -6,3 +6,4 @@ python-xlib==0.33 ; sys_platform == "linux"
 pyobjc-framework-Quartz==13.1 ; sys_platform == "darwin"
 pyobjc-framework-ApplicationServices==13.1 ; sys_platform == "darwin"
 piper-tts==1.9.2 ; sys_platform == "linux" and platform_machine == "x86_64"
+piper-tts==1.9.2 ; sys_platform == "darwin" and (platform_machine == "arm64" or (platform_machine == "x86_64" and python_version < "3.14"))
