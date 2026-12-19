@@ -62,8 +62,19 @@ $shortcut.Save()
 
 def main():
     parser = argparse.ArgumentParser(description="Установка Jarvis AI")
-    parser.add_argument("--no-start", action="store_true")
+    launch = parser.add_mutually_exclusive_group()
+    launch.add_argument("--no-start", action="store_true")
+    launch.add_argument(
+        "--xcode", action="store_true", help="подготовить проект и открыть Xcode на Mac"
+    )
     args = parser.parse_args()
+    project = ROOT / "JarvisAI.xcodeproj"
+    if args.xcode:
+        if sys.platform != "darwin":
+            parser.error("Для Xcode нужна macOS.")
+        if not (project / "project.pbxproj").is_file():
+            parser.error("В этой копии проекта нет JarvisAI.xcodeproj.")
+
     if not (3, 10) <= sys.version_info[:2] < (3, 15) or (
         sys.platform == "darwin" and sys.version_info[:2] < (3, 11)
     ):
@@ -78,6 +89,9 @@ def main():
     )
     subprocess.run([str(python), "-m", "jarvis.voice"], check=True)
     subprocess.run([str(python), "-m", "jarvis.speech"], check=True)
+    if args.xcode:
+        subprocess.run(["/usr/bin/open", "-a", "Xcode", str(project)], check=True)
+        return
     shortcut(python)
     if sys.platform.startswith("linux") and not shutil.which("espeak-ng"):
         print("Для озвучки установите espeak-ng.")

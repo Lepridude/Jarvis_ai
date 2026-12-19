@@ -8,3 +8,7 @@ __pycache__/
 /src/
 /pkg/
 /*.pkg.tar.*
+xcuserdata/
+*.xcuserstate
+/DerivedData/
+/build/

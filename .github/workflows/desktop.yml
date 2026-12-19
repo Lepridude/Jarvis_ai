@@ -64,3 +64,14 @@ jobs:
           python -m unittest discover -s tests -v
       - name: CLI
         run: python -m jarvis --ask "21*2"
+      - name: Build and launch the Xcode project
+        if: runner.os == 'macOS'
+        run: |
+          python -m venv --system-site-packages .venv
+          xcodebuild -project JarvisAI.xcodeproj -scheme "Jarvis AI" \
+            -configuration Debug -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/Jarvis Build" build
+          app="$RUNNER_TEMP/Jarvis Build/Build/Products/Debug/Jarvis AI.app"
+          plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
+          cd "$RUNNER_TEMP"
+          "$app/Contents/MacOS/Jarvis AI" --smoke-test

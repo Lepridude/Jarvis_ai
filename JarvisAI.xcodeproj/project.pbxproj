@@ -1,0 +1,324 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		5C32957C0B9512DA4F803637 /* main.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 8BDC092F0F7B5458BAA47668 /* main.swift */;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		8BDC092F0F7B5458BAA47668 /* main.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "main.swift";
+			sourceTree = "<group>";
+		};
+		B335630551682C19A781AFEB /* README.md */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = net.daringfireball.markdown;
+			path = "README.md";
+			sourceTree = "<group>";
+		};
+		A5FA297E66B71AC1A8685CAA /* install.py */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.script.python;
+			path = "install.py";
+			sourceTree = "<group>";
+		};
+		4D7C51B1EFE9043E44439A94 /* requirements.txt */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text;
+			path = "requirements.txt";
+			sourceTree = "<group>";
+		};
+		65A5DB1AE8F8E01EBDBBFAFC /* start.sh */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.script.sh;
+			path = "start.sh";
+			sourceTree = "<group>";
+		};
+		4209D788AD32C40CBDA3C66B /* setup.sh */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.script.sh;
+			path = "setup.sh";
+			sourceTree = "<group>";
+		};
+		9DBCD2E34428E302A59460AB /* install-menu.sh */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.script.sh;
+			path = "install-menu.sh";
+			sourceTree = "<group>";
+		};
+		C13DBCCA92F9FF12CD26ECCE /* PKGBUILD */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text;
+			path = "PKGBUILD";
+			sourceTree = "<group>";
+		};
+		C693279643B8CD5D248172D9 /* LICENSE */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text;
+			path = "LICENSE";
+			sourceTree = "<group>";
+		};
+		DFB14FBB9E7D095209EC4CFD /* NOTICE */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text;
+			path = "NOTICE";
+			sourceTree = "<group>";
+		};
+		BC37D034BAD564583790A46F /* .gitignore */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text;
+			path = ".gitignore";
+			sourceTree = "<group>";
+		};
+		8C65A33D1466567F15A1100C /* Jarvis AI.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = "Jarvis AI.app";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		DDA820158D142A0B73380CD3 /* jarvis */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "jarvis";
+			sourceTree = "<group>";
+		};
+		59830EBC3A4184110566BF1A /* tests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "tests";
+			sourceTree = "<group>";
+		};
+		46B42B4229CD7A39C564E780 /* docs */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "docs";
+			sourceTree = "<group>";
+		};
+		71669691CB0B0F1BF662939C /* packaging */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "packaging";
+			sourceTree = "<group>";
+		};
+		BCAE0416621B3DB43D8CBA1E /* dist */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "dist";
+			sourceTree = "<group>";
+		};
+		BDCC6A2A85F645F62724FE8D /* .github */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ".github";
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CAFD6B725820BD8EFB592E21 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		44CB005EE2E65D9CC817B0A0 /* Root */ = {
+			isa = PBXGroup;
+			children = (
+				A0C0485EFF9C817DEEE7190E /* macos */,
+				DDA820158D142A0B73380CD3 /* jarvis */,
+				59830EBC3A4184110566BF1A /* tests */,
+				46B42B4229CD7A39C564E780 /* docs */,
+				71669691CB0B0F1BF662939C /* packaging */,
+				BCAE0416621B3DB43D8CBA1E /* dist */,
+				BDCC6A2A85F645F62724FE8D /* .github */,
+				B335630551682C19A781AFEB /* README.md */,
+				A5FA297E66B71AC1A8685CAA /* install.py */,
+				4D7C51B1EFE9043E44439A94 /* requirements.txt */,
+				65A5DB1AE8F8E01EBDBBFAFC /* start.sh */,
+				4209D788AD32C40CBDA3C66B /* setup.sh */,
+				9DBCD2E34428E302A59460AB /* install-menu.sh */,
+				C13DBCCA92F9FF12CD26ECCE /* PKGBUILD */,
+				C693279643B8CD5D248172D9 /* LICENSE */,
+				DFB14FBB9E7D095209EC4CFD /* NOTICE */,
+				BC37D034BAD564583790A46F /* .gitignore */,
+				4EDC8BFAFC6BD936B849F38C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A0C0485EFF9C817DEEE7190E /* macos */ = {
+			isa = PBXGroup;
+			children = (
+				8BDC092F0F7B5458BAA47668 /* main.swift */,
+			);
+			path = macos;
+			sourceTree = "<group>";
+		};
+		4EDC8BFAFC6BD936B849F38C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				8C65A33D1466567F15A1100C /* Jarvis AI.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		499BDF388DD7C31BAF07C540 /* Jarvis AI */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CE9488645BD954E80511F265 /* Target configurations */;
+			buildPhases = (
+				CAF85B0888D78F1F83771A07 /* Sources */,
+				CAFD6B725820BD8EFB592E21 /* Frameworks */,
+				E89B30AA1DC30A6AD8C34610 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = "Jarvis AI";
+			productName = "Jarvis AI";
+			productReference = 8C65A33D1466567F15A1100C /* Jarvis AI.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B8D2338B916FD855775F09A2 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 9CFF64D8AE28E83EB00193AA /* Project configurations */;
+			developmentRegion = ru;
+			hasScannedForEncodings = 0;
+			knownRegions = (ru, en, Base);
+			mainGroup = 44CB005EE2E65D9CC817B0A0 /* Root */;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4EDC8BFAFC6BD936B849F38C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				499BDF388DD7C31BAF07C540 /* Jarvis AI */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E89B30AA1DC30A6AD8C34610 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		CAF85B0888D78F1F83771A07 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5C32957C0B9512DA4F803637 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		E20609128BE34B268B1C1700 /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		06D9FAC4492C016BD6137653 /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		49CF2059FC089A383331E989 /* Target Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Jarvis AI";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Для локального распознавания речи и голосового чата.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "Для показа погоды по вашему запросу.";
+				MARKETING_VERSION = 0.10.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.lepridude.jarvis.dev;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		85DB3EA4977AD2ACA15445C7 /* Target Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Jarvis AI";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Для локального распознавания речи и голосового чата.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "Для показа погоды по вашему запросу.";
+				MARKETING_VERSION = 0.10.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.lepridude.jarvis.dev;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9CFF64D8AE28E83EB00193AA /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E20609128BE34B268B1C1700 /* Project Debug */,
+				06D9FAC4492C016BD6137653 /* Project Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CE9488645BD954E80511F265 /* Target configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				49CF2059FC089A383331E989 /* Target Debug */,
+				85DB3EA4977AD2ACA15445C7 /* Target Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = B8D2338B916FD855775F09A2 /* Project object */;
+}
